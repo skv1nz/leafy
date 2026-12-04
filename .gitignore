@@ -1,0 +1,18 @@
+# Dependencies and local builds
+node_modules/
+dist/
+*.local
+
+# Packaged Electron runtime (download a release, or rebuild from desktop/app)
+desktop/Leefy/
+
+# Logs, caches, secrets
+*.log
+.env
+.env.*
+!.env.example
+Thumbs.db
+.DS_Store
+
+# Scratch captures
+docs/*.tmp

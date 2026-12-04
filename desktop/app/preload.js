@@ -1,0 +1,26 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+const portFlag = process.argv.find((value) => value.startsWith('--leefy-media-port='))
+const mediaPort = portFlag ? Number(portFlag.split('=')[1]) : 0
+
+const appVersion = (() => {
+  try { return String(ipcRenderer.sendSync('leefy:version') || '') } catch { return '' }
+})()
+
+contextBridge.exposeInMainWorld('leefy', {
+  desktop: true,
+  version: appVersion,
+  platform: process.platform,
+  mediaPort,
+  http: (request) => ipcRenderer.invoke('leefy:http', request),
+  yt: (command, payload) => ipcRenderer.invoke('leefy:yt', command, payload),
+  soundcloudClientId: (force) => ipcRenderer.invoke('leefy:sc-client-id', Boolean(force)),
+  discord: (payload) => ipcRenderer.invoke('leefy:discord', payload),
+  updateCheck: (force) => ipcRenderer.invoke('leefy:update-check', Boolean(force)),
+  openExternal: (url) => ipcRenderer.invoke('leefy:open-external', url),
+  onMediaKey: (handler) => {
+    const listener = (_event, command) => handler(command)
+    ipcRenderer.on('leefy:media-key', listener)
+    return () => ipcRenderer.removeListener('leefy:media-key', listener)
+  },
+})

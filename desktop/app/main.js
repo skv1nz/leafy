@@ -1,0 +1,935 @@
+const { app, BrowserWindow, Menu, shell, protocol, net, ipcMain, globalShortcut, screen } = require('electron')
+const nodeNet = require('node:net')
+const path = require('node:path')
+const fs = require('node:fs')
+const { pathToFileURL } = require('node:url')
+const http = require('node:http')
+const { Readable } = require('node:stream')
+
+// The hidden player is opened by a click in the app, but Chromium does not carry that gesture
+// into a second window: without this switch the embed arrives paused and the engine waits for
+// a state that never comes.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+// Hardware acceleration stays on, even without a graphics card: Chromium falls back to SwiftShader,
+// and that path measured several times cheaper than moving compositing into the browser process by
+// hand (about 6 % of a core against 50 % with the window in front).
+
+const ROOT = path.join(__dirname, 'web')
+const ICON = path.join(__dirname, 'icon.png')
+const PRELOAD = path.join(__dirname, 'preload.js')
+
+const ALLOWED_HOSTS = [
+  'api.spotify.com', 'open.spotify.com', 'accounts.spotify.com', 'api-partner.spotify.com',
+  'api.music.yandex.net', 'oauth.yandex.ru', 'music.yandex.ru', 'avatars.yandex.net',
+  'api-v2.soundcloud.com', 'api.soundcloud.com', 'soundcloud.com', 'm.soundcloud.com', 'w.soundcloud.com',
+  'itunes.apple.com', 'api.deezer.com',
+  'genius.com', 'api.genius.com', 'api.lyrics.ovh', 'lyrics.ovh', 'lrclib.net',
+  'lyrist.vercel.app', 'api.textyl.co',
+  'music.youtube.com', 'www.youtube.com', 'youtubei.googleapis.com', 'www.googleapis.com',
+  'sndcdn.com', 'soundcloud.cloud', 'scdn.co',
+]
+
+function hostAllowed(hostname) {
+  const host = hostname.toLowerCase()
+  return ALLOWED_HOSTS.some((allowed) => host === allowed || host.endsWith('.' + allowed))
+}
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
+])
+
+// Transient network failures must never stop playback with a modal dialog. Everything is logged
+// to leefy.log instead, and the UI keeps running with the next source or a retry.
+process.on('uncaughtException', (error) => { logLine('uncaught: ' + (error && error.stack ? error.stack : String(error))) })
+process.on('unhandledRejection', (reason) => { logLine('unhandled rejection: ' + (reason && reason.stack ? reason.stack : String(reason))) })
+
+function logLine(message) {
+  try {
+    fs.appendFileSync(path.join(app.getPath('userData'), 'leefy.log'), `${new Date().toISOString()} ${message}\n`)
+  } catch {}
+}
+
+const SC_CLIENT_TTL = 30 * 24 * 60 * 60 * 1000
+// A public web id that was valid when this build shipped. It makes the very first click on a
+// SoundCloud row play at once instead of waiting for the asset scrape below; the scrape still
+// runs in the background and replaces this id as soon as it finds a fresher one.
+const SC_BUILTIN_CLIENT_ID = 'jGxaFqrSFtZuUZeKLvbqTVzrhnLXyWKP'
+let scClient = { id: '', at: 0 }
+let scRefresh = null
+
+function soundcloudCachePath() {
+return path.join(app.getPath('userData'), 'soundcloud-client.json')
+}
+
+function readSoundcloudCache() {
+try {
+const saved = JSON.parse(fs.readFileSync(soundcloudCachePath(), 'utf8'))
+if (typeof saved.id === 'string' && Date.now() - Number(saved.at) < SC_CLIENT_TTL) return saved.id
+} catch { /* no cache yet */ }
+return ''
+}
+
+function storeSoundcloudClient(id) {
+scClient = { id, at: Date.now() }
+try { fs.writeFileSync(soundcloudCachePath(), JSON.stringify(scClient)) } catch { /* cache is optional */ }
+}
+
+async function soundcloudClientFromAssets() {
+let page
+try {
+page = await net.fetch('https://soundcloud.com/', { headers: { 'User-Agent': YT_UA } })
+} catch (error) {
+logLine('soundcloud homepage failed ' + String(error && error.message ? error.message : error))
+return ''
+}
+if (!page.ok) return ''
+const html = await page.text()
+const assets = [...new Set([...html.matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"']+\.js/g)].map((match) => match[0]))].slice(0, 16)
+if (!assets.length) return ''
+const readAsset = async (asset, range) => {
+try {
+const headers = { 'User-Agent': YT_UA }
+if (range) headers.Range = 'bytes=0-262143'
+const response = await net.fetch(asset, { headers })
+if (!response.ok) return ''
+return await response.text()
+} catch { return '' }
+}
+const pick = (js) => {
+const match = /client_id\s*[:=]\s*["']([A-Za-z0-9]{20,})["']/.exec(js)
+return match ? match[1] : ''
+}
+// The id sits near the top of one large bundle, so the first 256 KB of every asset is enough
+// almost always. The full pass is the safety net for the day SoundCloud moves it.
+let candidates = (await Promise.all(assets.map((asset) => readAsset(asset, true)))).map(pick).filter(Boolean)
+if (!candidates.length) {
+candidates = (await Promise.all(assets.map((asset) => readAsset(asset, false)))).map(pick).filter(Boolean)
+}
+for (const candidate of [...new Set(candidates)]) {
+try {
+const check = await net.fetch(`https://api-v2.soundcloud.com/search/tracks?q=ambient&limit=1&client_id=${encodeURIComponent(candidate)}`)
+if (check.ok) return candidate
+} catch { /* try the next candidate */ }
+}
+return ''
+}
+
+async function refreshSoundcloudClientId() {
+if (scRefresh) return scRefresh
+const task = (async () => {
+const found = await soundcloudClientFromAssets()
+if (found) {
+storeSoundcloudClient(found)
+return found
+}
+logLine('soundcloud client id not found')
+return ''
+})().finally(() => { scRefresh = null })
+scRefresh = task
+return task
+}
+
+// SoundCloud's public web player exposes a rotating client id. Asking the user for a personal
+// app id made the default source fail for anyone who just installed Leefy, so use the public one
+// unless the user supplied their own key. The bundle id is returned immediately and refreshed in
+// the background; the asset scrape is parallel because doing it serially cost ten seconds.
+async function soundcloudClientId(force = false) {
+if (!force && scClient.id && Date.now() - scClient.at < SC_CLIENT_TTL) return scClient.id
+if (!force) {
+const saved = readSoundcloudCache()
+if (saved) { scClient = { id: saved, at: Date.now() }; return saved }
+}
+if (!force && SC_BUILTIN_CLIENT_ID) {
+// Trust the bundled id: scraping the web bundle takes seconds and used to compete with the
+// audio request itself, so the first play started nine seconds late. A rotated id shows up as a
+// 401, and the renderer retries once with a freshly scraped one.
+if (!scClient.id) scClient = { id: SC_BUILTIN_CLIENT_ID, at: Date.now() }
+return scClient.id
+}
+const fresh = await refreshSoundcloudClientId()
+if (fresh) return fresh
+return force ? '' : scClient.id
+}
+function resolveAsset(url) {
+  const relative = decodeURIComponent(new URL(url).pathname)
+  const filePath = path.normalize(path.join(ROOT, relative === '/' ? 'index.html' : relative))
+  return filePath.startsWith(ROOT) ? filePath : null
+}
+
+let mediaPort = 0
+
+function startMediaProxy() {
+// SoundCloud CDN edges can answer a manifest request slowly or never. SoundCloud prefetching and
+// hls.js ask for the same tiny playlist from several call sites, so share one bounded upstream
+// request and keep the body in memory for the follow-up requests.
+const manifestCache = new Map()
+const MANIFEST_TTL = 30 * 1000
+const MANIFEST_LIMIT = 64
+const cacheManifest = (key, entry) => {
+manifestCache.set(key, entry)
+while (manifestCache.size > MANIFEST_LIMIT) manifestCache.delete(manifestCache.keys().next().value)
+}
+const manifestInflight = new Map()
+const loadManifest = (key, headers) => {
+const cached = manifestCache.get(key)
+if (cached && Date.now() - cached.at < MANIFEST_TTL) return Promise.resolve(cached)
+const running = manifestInflight.get(key)
+if (running) return running
+const task = (async () => {
+const startedAt = Date.now()
+let lastError = null
+// A cold SoundCloud edge occasionally accepts the connection and then never answers. Without
+// a deadline the promise stayed pending forever, so both the prefetch and hls.js waited on it
+// and the track never started. Two bounded attempts recover from a single dead connection.
+for (let attempt = 0; attempt < 2; attempt++) {
+const controller = new AbortController()
+const timer = setTimeout(() => controller.abort(), 4500)
+try {
+const upstream = await net.fetch(key, { headers, redirect: 'follow', signal: controller.signal })
+const body = Buffer.from(await upstream.arrayBuffer())
+const type = upstream.headers.get('content-type') || 'application/vnd.apple.mpegurl'
+const entry = { status: upstream.status, body, type, at: Date.now() }
+if (upstream.ok) cacheManifest(key, entry)
+if (Date.now() - startedAt > 700) logLine('proxy manifest ' + (Date.now() - startedAt) + 'ms status ' + upstream.status + ' attempt ' + (attempt + 1) + ' range ' + Boolean(headers.Range))
+return entry
+} catch (error) {
+lastError = error
+} finally {
+clearTimeout(timer)
+}
+}
+throw lastError
+})().finally(() => manifestInflight.delete(key))
+manifestInflight.set(key, task)
+return task
+}
+const server = http.createServer(async (request, response) => {
+try {
+const parsed = new URL(request.url, 'http://127.0.0.1')
+if (parsed.pathname !== '/proxy') { response.writeHead(404); response.end('not found'); return }
+const target = parsed.searchParams.get('u')
+if (!target) { response.writeHead(400); response.end('no url'); return }
+const remote = new URL(target)
+if (!/^https?:$/.test(remote.protocol) || !hostAllowed(remote.hostname)) {
+response.writeHead(403); response.end('blocked host'); return
+}
+const cors = {
+'Access-Control-Allow-Origin': '*',
+'Access-Control-Allow-Headers': 'Range',
+'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+}
+const manifest = /\.m3u8($|\?)/i.test(remote.pathname + remote.search)
+const key = remote.toString()
+const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }
+if (request.headers.range) headers.Range = request.headers.range
+if (manifest) {
+try {
+const entry = await loadManifest(key, headers)
+response.writeHead(entry.status, { ...cors, 'Content-Type': entry.type, 'Content-Length': entry.body.length, 'Cache-Control': 'public, max-age=20' })
+response.end(entry.body)
+} catch (error) {
+const message = String(error && error.message ? error.message : error)
+logLine('proxy manifest failed: ' + message)
+if (!response.headersSent) response.writeHead(502, cors)
+response.end(message)
+}
+return
+}
+const upstream = await net.fetch(key, { headers, redirect: 'follow' })
+const passthrough = { ...cors, 'Cache-Control': 'no-store' }
+for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+const value = upstream.headers.get(name)
+if (value) passthrough[name] = value
+}
+response.writeHead(upstream.status, passthrough)
+if (!upstream.body) { response.end(); return }
+// A radio stream can drop mid-song (net::ERR_CONNECTION_RESET). Unhandled, the rejection
+// surfaced as an Electron error dialog while the response stayed open, so the audio element
+// buffered forever. Tear both ends down and let the engine pick the next variant.
+const stream = Readable.fromWeb(upstream.body)
+stream.on('error', (error) => { logLine('proxy stream failed: ' + String(error && error.message ? error.message : error)); if (!response.destroyed) response.destroy() })
+response.on('close', () => { if (!stream.destroyed) stream.destroy() })
+stream.pipe(response)
+} catch (error) {
+logLine('proxy fetch failed: ' + String(error && error.message ? error.message : error))
+if (!response.headersSent) {
+const cors = {
+'Access-Control-Allow-Origin': '*',
+'Access-Control-Allow-Headers': 'Range',
+'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+}
+response.writeHead(502, cors)
+}
+response.end(String(error && error.message ? error.message : error))
+}
+})
+server.listen(0, '127.0.0.1')
+return new Promise((resolve) => {
+server.once('listening', () => { mediaPort = server.address().port; resolve(mediaPort) })
+server.once('error', () => resolve(0))
+})
+}
+let ytWindow = null
+let ytHost = null
+let ytVideoId = ''
+// YouTube starts its own page at full volume. The app tells us the listener's volume before the
+// page is allowed to unmute, so the first audible moment is already at the right level instead
+// of jumping from full blast down to the saved one.
+let ytVolume = 0.78
+
+function ytBounds() {
+  if (!ytHost || ytHost.isDestroyed()) return { width: 480, height: 300 }
+  const b = ytHost.getBounds()
+  const width = 240
+  const height = 135
+  return {
+    x: Math.round(b.x + b.width - width - 28),
+    y: Math.round(b.y + b.height - height - 28),
+    width,
+    height,
+  }
+}
+
+const YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+function ensureYouTubeWindow() {
+  if (ytWindow && !ytWindow.isDestroyed()) return ytWindow
+  ytWindow = new BrowserWindow({
+    ...ytBounds(),
+ show: false,
+ skipTaskbar: true,
+    title: 'Leefy · YouTube',
+    icon: ICON,
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    minimizable: true,
+    maximizable: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, images: false, partition: 'persist:leefy-youtube' },
+  })
+  ytWindow.setMenu(null)
+ // YouTube keeps its player asleep while the window is hidden. A transparent window still
+ // counts as visible to the page, so playback starts at once and nothing flashes.
+ ytWindow.setOpacity(0)
+  ytWindow.webContents.setUserAgent(YT_UA)
+ ytWindow.webContents.on('did-finish-load', () => { void ytWindow?.webContents.insertCSS('video{display:none!important}') })
+ytWindow.webContents.on('dom-ready', () => {
+ // The page can start a video before the 300 ms nudge interval sees it. A guarded listener
+ // puts the saved volume in place on loadstart/play, so the first second is never full blast.
+ void ytWindow?.webContents.executeJavaScript(`(() => {
+ window.__leefyVolume = ${ytVolume}
+ const apply = () => {
+ const target = Number(window.__leefyVolume)
+ if (!Number.isFinite(target)) return
+ for (const v of document.querySelectorAll('video')) {
+ if (v.volume !== target) v.volume = target
+ if (target === 0) v.muted = true
+ }
+ }
+ if (window.__leefyVolumeGuard) { apply(); return }
+ window.__leefyVolumeGuard = true
+ document.addEventListener('loadstart', apply, true)
+ document.addEventListener('loadedmetadata', apply, true)
+ document.addEventListener('canplay', apply, true)
+ document.addEventListener('play', apply, true)
+ apply()
+})()`)
+})
+  ytWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // The video id is tied to the window that loaded it: after the user closes the window,
+// reopening the same track must load the page again instead of reusing the old id.
+ ytWindow.on('closed', ((closed) => () => { if (ytWindow === closed) { ytWindow = null; ytVideoId = '' } })(ytWindow))
+  return ytWindow
+}
+
+async function primeYouTubeCookies() {
+  const session = ytWindow.webContents.session
+  const jar = [
+    { name: 'SOCS', value: 'CAI' },
+    { name: 'CONSENT', value: 'YES+cb.20240101-00-p0.en+FX+000' },
+    { name: 'PREF', value: 'hl=ru&gl=RU' },
+  ]
+  for (const cookie of jar) {
+    for (const domain of ['.youtube.com', '.music.youtube.com', '.google.com']) {
+      try {
+        await session.cookies.set({ url: 'https://www.youtube.com/', domain, path: '/', secure: true, ...cookie })
+      } catch { /* cookie domain refused */ }
+    }
+  }
+}
+
+async function openYouTube(videoId, volume) {
+  if (!videoId) return
+ if (Number.isFinite(volume)) ytVolume = Math.max(0, Math.min(1, Number(volume)))
+  const win = ensureYouTubeWindow()
+  await primeYouTubeCookies()
+  let currentVideoId = ''
+ try { currentVideoId = new URL(win.webContents.getURL()).searchParams.get('v') || '' } catch { /* about:blank */ }
+ // The page can navigate on its own (YouTube autoplay after the end). The cached id is not
+ // enough then: the requested video has to be loaded again even if it is the same track.
+ if (ytVideoId !== videoId || currentVideoId !== videoId) {
+    ytVideoId = videoId
+    void win.loadURL(`https://music.youtube.com/watch?v=${videoId}&autoplay=1&mute=1`, { httpReferrer: 'https://music.youtube.com/' })
+ // The page starts muted so Chromium cannot refuse autoplay, and is unmuted as soon as
+ // the clock moves. Without the nudge a hidden window could sit on a paused video forever.
+ const startedAt = Date.now()
+ const nudge = setInterval(async () => {
+ if (!ytWindow || ytWindow.isDestroyed() || ytVideoId !== videoId || Date.now() - startedAt > 9000) {
+ clearInterval(nudge)
+ return
+ }
+ try {
+ const value = await ytWindow.webContents.executeJavaScript(`(() => { window.__leefyVolume = ${ytVolume}; const v = document.querySelector('video'); if (!v) return { time: 0, paused: true }; v.volume = ${ytVolume}; if (v.paused) void v.play().catch(() => undefined); if (!v.paused && v.currentTime > 0.2) { v.volume = ${ytVolume}; v.muted = ${ytVolume === 0}; } return { time: v.currentTime, paused: v.paused, muted: v.muted }; })()`) 
+ if (value && !value.paused && Number(value.time) > 0.2) clearInterval(nudge)
+ } catch { /* the page is still navigating */ }
+ }, 300)
+  }
+  if (ytHost && !ytHost.isDestroyed()) win.setBounds(ytBounds())
+ if (!win.isVisible()) win.showInactive()
+ win.setOpacity(0)
+  if (win.isVisible()) win.focus()
+}
+
+function youtubeCommand(command, payload) {
+  if (!ytWindow || ytWindow.isDestroyed()) {
+    if (command === 'close') return { ok: true }
+    return { ok: false, error: 'no window' }
+  }
+  if (command === 'close') { ytWindow.close(); ytWindow = null; ytVideoId = ''; return { ok: true } }
+  const clamp01 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1))
+  const seconds = Math.max(0, Number(payload && payload.seconds) || 0)
+  const volume = clamp01(Number(payload && payload.value))
+ const rate = Math.max(0.5, Math.min(2, Number(payload && payload.rate) || 1))
+  // The video element is the only part of the page we touch: pause/play already worked, and the
+  // progress bar in the main window needs the same clock, seek and volume as the engine tracks.
+  const js = command === 'pause'
+    ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; v.pause(); return 'paused' })()"
+    : command === 'play'
+      ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; void v.play(); return 'playing' })()"
+      : command === 'seek'
+        ? `(() => { const v = document.querySelector('video'); if (!v) return null; v.currentTime = ${seconds}; return { time: v.currentTime } })()`
+        : command === 'rate'
+ ? `(() => { const v = document.querySelector('video'); if (!v) return null; v.playbackRate = ${rate}; v.preservesPitch = true; return { rate: v.playbackRate } })()`
+ : command === 'volume'
+          ? `(() => { const v = document.querySelector('video'); if (!v) return null; ytVolume = ${volume}; window.__leefyVolume = ${volume}; v.volume = ${volume}; v.muted = ${volume === 0}; return { volume: v.volume, muted: v.muted } })()`
+          : `(() => {
+              const v = document.querySelector('video')
+              const text = document.body ? document.body.innerText.slice(0, 4000) : ''
+              // YouTube sometimes refuses to play without a signed-in account and says so on the
+              // page; reporting it lets the app fall back instead of leaving the user in silence.
+              const blocked = /не бот|not a bot|подтвердить, что вы не робот|confirm you.re not a bot|Sign in to confirm/i.test(text)
+              let videoId = ''
+ try { const page = new URL(location.href); videoId = page.searchParams.get('v') || page.pathname.split('/').filter(Boolean).pop() || '' } catch { /* no url */ }
+ if (!v) return { videoId, blocked, time: 0, duration: null, paused: true, ended: false, volume: 0, muted: false, rate: 1 }
+              return { videoId, time: v.currentTime, duration: v.duration, paused: v.paused, ended: v.ended, volume: v.volume, muted: v.muted, rate: v.playbackRate, blocked }
+            })()`
+  return ytWindow.webContents.executeJavaScript(js).then((value) => ({ ok: true, value })).catch((error) => ({ ok: false, error: String(error) }))
+}
+
+/** Where the window was last time. Kept next to the log, in the user data folder. */
+function statePath() {
+  return path.join(app.getPath('userData'), 'window-state.json')
+}
+
+function readWindowState() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(statePath(), 'utf8'))
+    if (!saved || !Number.isFinite(saved.width) || !Number.isFinite(saved.height)) return null
+    // Only trust a position that still lands on a screen: monitors come and go.
+    const onScreen = screen.getAllDisplays().some(({ workArea }) => (
+      saved.x < workArea.x + workArea.width - 80 &&
+      (saved.x || 0) + saved.width > workArea.x + 80 &&
+      saved.y < workArea.y + workArea.height - 40 &&
+      (saved.y || 0) + saved.height > workArea.y
+    ))
+    return onScreen ? saved : { width: saved.width, height: saved.height, maximized: saved.maximized }
+  } catch {
+    return null
+  }
+}
+
+function writeWindowState(win) {
+  try {
+    if (win.isDestroyed() || win.isFullScreen()) return
+    fs.writeFileSync(statePath(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }))
+  } catch {}
+}
+
+const MEDIA_KEYS = [
+  ['MediaPlayPause', 'toggle'],
+  ['MediaStop', 'toggle'],
+  ['MediaNextTrack', 'next'],
+  ['MediaPreviousTrack', 'prev'],
+]
+
+function registerMediaKeys() {
+  for (const [accelerator, command] of MEDIA_KEYS) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        const win = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents && !candidate.webContents.isDestroyed())
+        if (!win) return
+        win.webContents.send('leefy:media-key', command)
+      })
+      if (!ok) logLine(`media-key ${accelerator} unavailable`)
+    } catch (error) {
+      logLine(`media-key ${accelerator} failed ${String(error)}`)
+    }
+  }
+}
+
+/* ---------- Discord Rich Presence ----------
+ * Discord answers on a local named pipe with the usual frame format: 4-byte LE opcode,
+ * 4-byte LE payload length, then JSON. OP 0 is the handshake, OP 1 carries SET_ACTIVITY.
+ * The integration is entirely optional: without a running Discord client the connect
+ * attempts simply fail and are retried quietly, so the player never notices. */
+const DISCORD_CLIENT_ID = '1578127748428206321'
+const LEEFY_GITHUB_URL = process.env.LEEFY_GITHUB_URL || 'https://github.com/skv1nz/leefy'
+const LEEFY_ART_URL = 'https://i.ibb.co/sdSsQBPQ/leefy.png'
+// owner/repo is filled in by the release script and can be overridden for local testing.
+// While it is empty the updater stays quiet instead of calling an invented repository.
+const LEEFY_UPDATE_REPO = process.env.LEEFY_UPDATE_REPO || 'skv1nz/leefy'
+let updateCache = { at: 0, value: null }
+
+
+const discord = {
+ socket: null,
+ buffer: Buffer.alloc(0),
+ ready: false,
+ enabled: false,
+ activity: null,
+ activityLogged: false,
+ nonce: 0,
+ retryTimer: 0,
+ handshakeTimer: 0,
+}
+
+function discordPipePath(index) {
+ if (process.platform === 'win32') return '\\\\.\\pipe\\discord-ipc-' + index
+ return (process.env.XDG_RUNTIME_DIR || '/tmp') + '/discord-ipc-' + index
+}
+
+function discordFrame(op, payload) {
+ const json = Buffer.from(JSON.stringify(payload), 'utf8')
+ const head = Buffer.alloc(8)
+ head.writeInt32LE(op, 0)
+ head.writeInt32LE(json.length, 4)
+ return Buffer.concat([head, json])
+}
+
+function discordSend(op, payload) {
+ if (!discord.socket || discord.socket.destroyed) return false
+ try {
+ discord.socket.write(discordFrame(op, payload))
+ return true
+ } catch {
+ return false
+ }
+}
+
+function discordCover(value) {
+ const raw = String(value || '').trim()
+ const url = /^http:\/\//i.test(raw) ? 'https://' + raw.slice(7) : raw
+ if (!/^https:\/\//i.test(url)) return ''
+ return url.length <= 256 ? url : ''
+}
+
+function discordActivity() {
+ const state = discord.activity
+ const english = /^en/i.test(String(state && state.locale || ''))
+ if (!state || !state.title || !state.playing) {
+ return {
+ type: 3,
+ status_display_type: 2,
+ details: 'Leefy',
+ state: english ? 'Music player' : 'Музыкальный плеер',
+ assets: {
+ large_image: LEEFY_ART_URL,
+ large_text: 'Leefy',
+ large_url: LEEFY_GITHUB_URL,
+ },
+ buttons: [{ label: 'GitHub', url: LEEFY_GITHUB_URL }],
+ instance: false,
+ }
+ }
+ const position = Math.max(0, Number(state.position) || 0)
+ const duration = Math.max(0, Number(state.duration) || 0)
+ const cover = discordCover(state.cover)
+ const line = [state.artist, state.album].filter(Boolean).join(' · ').slice(0, 128)
+ const activity = {
+ type: 2,
+ status_display_type: 2,
+ details: String(state.title).slice(0, 128),
+ state: line || (english ? 'Now playing' : 'Сейчас играет'),
+ assets: {
+ large_image: cover || LEEFY_ART_URL,
+ large_text: String(state.album || state.artist || 'Leefy').slice(0, 128),
+ ...(cover ? {} : { large_url: LEEFY_GITHUB_URL }),
+ small_image: LEEFY_ART_URL,
+ small_text: 'Leefy',
+ small_url: LEEFY_GITHUB_URL,
+ },
+ buttons: [{ label: 'GitHub', url: LEEFY_GITHUB_URL }],
+ timestamps: {},
+ instance: false,
+ }
+ if (position > 0 || duration > 0) {
+ const start = Date.now() - position * 1000
+ activity.timestamps.start = start
+ if (duration > position) activity.timestamps.end = start + duration * 1000
+ }
+ return activity
+}
+
+function discordFlush() {
+ if (!discord.ready) return
+ const activity = discordActivity()
+ discordSend(1, {
+  cmd: 'SET_ACTIVITY',
+  args: { pid: process.pid, activity },
+  nonce: String(++discord.nonce),
+ })
+}
+
+function discordLost() {
+ discord.socket = null
+ discord.ready = false
+ discord.buffer = Buffer.alloc(0)
+ if (!discord.enabled || discord.retryTimer) return
+ discord.retryTimer = setTimeout(() => {
+  discord.retryTimer = 0
+  discordConnect()
+ }, 15000)
+}
+
+function discordData(socket, chunk) {
+ if (discord.socket !== socket) return
+ discord.buffer = Buffer.concat([discord.buffer, chunk])
+ while (discord.buffer.length >= 8) {
+  const length = discord.buffer.readInt32LE(4)
+  if (discord.buffer.length < 8 + length) return
+  const raw = discord.buffer.subarray(8, 8 + length).toString('utf8')
+  discord.buffer = discord.buffer.subarray(8 + length)
+  let payload = null
+  try { payload = JSON.parse(raw) } catch { continue }
+  if (payload && payload.cmd === 'SET_ACTIVITY' && !discord.activityLogged) {
+  discord.activityLogged = true
+  if (payload.data && (payload.data.code || payload.data.message)) logLine('discord activity rejected ' + JSON.stringify({ code: payload.data.code || null, message: payload.data.message || null }))
+  else logLine('discord activity accepted')
+  }
+  if (payload && payload.cmd === 'DISPATCH' && payload.evt === 'READY') {
+   discord.ready = true
+   logLine('discord ready')
+   clearTimeout(discord.handshakeTimer)
+   discord.handshakeTimer = 0
+   discordFlush()
+  }
+ }
+}
+
+function discordConnect() {
+ if (!discord.enabled || discord.socket || discord.retryTimer) return
+ let index = 0
+ const attempt = () => {
+  if (!discord.enabled || discord.socket) return
+  if (index > 9) { discordLost(); return }
+  const pipe = discordPipePath(index++)
+  const socket = nodeNet.connect(pipe)
+  socket.setNoDelay(true)
+  socket.once('connect', () => {
+   if (!discord.enabled) { socket.destroy(); return }
+   discord.socket = socket
+   discord.buffer = Buffer.alloc(0)
+   logLine('discord connected on pipe ' + index)
+   discordSend(0, { v: 1, client_id: DISCORD_CLIENT_ID })
+   clearTimeout(discord.handshakeTimer)
+   discord.handshakeTimer = setTimeout(() => {
+   if (discord.socket === socket && !discord.ready) {
+   logLine('discord handshake timeout')
+   socket.destroy()
+   }
+   }, 5000)
+  })
+  socket.on('data', (chunk) => discordData(socket, chunk))
+  socket.on('error', () => {
+   if (discord.socket === socket) return
+   socket.destroy()
+   attempt()
+  })
+  socket.on('close', () => {
+   if (discord.socket === socket) discordLost()
+  })
+ }
+ attempt()
+}
+
+function discordStop() {
+ discord.enabled = false
+ clearTimeout(discord.handshakeTimer)
+ discord.handshakeTimer = 0
+ discord.activity = null
+ clearTimeout(discord.retryTimer)
+ discord.retryTimer = 0
+ if (discord.ready && discord.socket) {
+  discordSend(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity: null }, nonce: String(++discord.nonce) })
+ const socket = discord.socket
+ discord.socket = null
+ discord.ready = false
+ if (socket) socket.destroy()
+}
+
+}
+function versionParts(value) {
+  return String(value || '').replace(/^v/i, '').split(/[.+-]/).slice(0, 3).map((part) => Number.parseInt(part, 10) || 0)
+}
+
+function versionIsNewer(latest, current) {
+  const a = versionParts(latest)
+  const b = versionParts(current)
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] > b[i]) return true
+    if (a[i] < b[i]) return false
+  }
+  return false
+}
+
+/** Ask GitHub for the latest release or tag and compare it with the running build. */
+async function checkForUpdates(force = false) {
+  const currentVersion = app.getVersion()
+  if (!LEEFY_UPDATE_REPO) {
+    return { ok: true, configured: false, currentVersion, available: false }
+  }
+  if (!force && updateCache.value && Date.now() - updateCache.at < 6 * 60 * 60 * 1000) {
+    return updateCache.value
+  }
+  const headers = { 'User-Agent': 'Leefy-Updater' }
+  // GitHub's anonymous REST API shares a rate limit with every process on the network and
+  // answers 403 when it is exhausted. The public Atom feeds carry the same newest tag and have
+  // no such limit, so the updater never depends on an account or a token.
+  const feed = async (kind) => {
+    const response = await net.fetch(`https://github.com/${LEEFY_UPDATE_REPO}/${kind}.atom`, { headers })
+    if (!response.ok) return null
+    const xml = await response.text()
+    const entry = xml.match(/<entry>[\s\S]*?<title>([^<]+)<\/title>[\s\S]*?<link[^>]*href="([^"]+)"/)
+    if (!entry) return null
+    const updated = xml.match(/<entry>[\s\S]*?<updated>([^<]+)<\/updated>/)
+    return {
+      version: entry[1].replace(/&amp;/g, '&').trim(),
+      url: entry[2],
+      publishedAt: updated ? updated[1] : '',
+    }
+  }
+  try {
+    // Releases first; tags cover the window before the first release is published.
+    const hit = await feed('releases') ?? await feed('tags')
+    let latestVersion = hit ? hit.version : ''
+    let url = hit ? hit.url : `https://github.com/${LEEFY_UPDATE_REPO}/releases`
+    let notes = ''
+    let publishedAt = hit ? hit.publishedAt : ''
+    const clean = latestVersion.replace(/^v/i, '')
+    const value = {
+      ok: true,
+      configured: true,
+      currentVersion,
+      latestVersion: clean || currentVersion,
+      available: Boolean(clean) && versionIsNewer(clean, currentVersion),
+      url,
+      notes: notes.slice(0, 4000),
+      publishedAt,
+      checkedAt: Date.now(),
+    }
+    updateCache = { at: Date.now(), value }
+    return value
+  } catch (error) {
+    return { ok: false, configured: true, currentVersion, available: false, error: String(error && error.message ? error.message : error) }
+  }
+}
+
+function createWindow() {
+  const saved = readWindowState()
+  const win = new BrowserWindow({
+    width: saved?.width ?? 1280,
+    height: saved?.height ?? 862,
+    ...(Number.isFinite(saved?.x) && Number.isFinite(saved?.y) ? { x: saved.x, y: saved.y } : {}),
+    minWidth: 960,
+    minHeight: 660,
+    backgroundColor: '#0b110d',
+    title: 'Leefy',
+    icon: ICON,
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: PRELOAD,
+      backgroundThrottling: false,
+      spellcheck: false,
+      additionalArguments: [`--leefy-media-port=${mediaPort}`],
+    },
+  })
+
+  win.once('ready-to-show', () => {
+    if (saved?.maximized) win.maximize()
+    if (win !== ytWindow) win.show()
+  })
+  ytHost = win
+  // Resizing fires in bursts; the state only has to be current when the window goes away.
+  let stateTimer = 0
+  const rememberState = () => {
+    clearTimeout(stateTimer)
+    stateTimer = setTimeout(() => writeWindowState(win), 400)
+  }
+  win.on('resize', rememberState)
+  win.on('move', rememberState)
+  win.on('close', () => { clearTimeout(stateTimer); writeWindowState(win) })
+  const reposition = () => {
+    if (ytWindow && !ytWindow.isDestroyed() && win.isVisible()) ytWindow.setBounds(ytBounds())
+  }
+  win.on('move', reposition)
+  win.on('resize', reposition)
+  win.on('closed', () => { if (ytWindow && !ytWindow.isDestroyed()) ytWindow.close() })
+  win.loadURL('app://leefy/index.html')
+
+  win.webContents.on('did-fail-load', (_event, code, description, url) => logLine(`fail-load ${code} ${description} ${url}`))
+  win.webContents.on('render-process-gone', (_event, details) => logLine(`renderer-gone ${JSON.stringify(details)}`))
+
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i'))) {
+      win.webContents.toggleDevTools()
+      event.preventDefault()
+    }
+  })
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('app://')) {
+      event.preventDefault()
+      if (/^https?:/i.test(url)) shell.openExternal(url)
+    }
+  })
+
+  return win
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('before-quit', () => { discordStop() })
+
+app.on('second-instance', () => {
+    const [win] = BrowserWindow.getAllWindows()
+    if (win) { if (win.isMinimized()) win.restore(); if (win.isVisible()) win.focus() }
+  })
+
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null)
+
+    await startMediaProxy()
+ // First launch has no cache: answer the first hover from the bundled id and refresh it now.
+
+    ipcMain.handle('leefy:yt', async (_event, command, payload) => {
+    if (command === 'open') { openYouTube(String(payload && payload.videoId ? payload.videoId : ''), Number(payload && payload.volume)); return { ok: true } }
+    return youtubeCommand(String(command), payload)
+  })
+
+  ipcMain.handle('leefy:discord', async (_event, payload) => {
+ try {
+  if (!payload || !payload.enabled) {
+   discordStop()
+   return { ok: true, connected: false }
+  }
+  discord.activity = {
+   title: String(payload.title || ''),
+   artist: String(payload.artist || ''),
+   album: String(payload.album || ''),
+   cover: String(payload.cover || ''),
+   locale: String(payload.locale || ''),
+   playing: Boolean(payload.playing),
+   position: Number(payload.position) || 0,
+   duration: Number(payload.duration) || 0,
+  }
+  discord.enabled = true
+  discordConnect()
+  discordFlush()
+  return { ok: true, connected: discord.ready }
+ } catch (error) {
+  logLine('discord failed ' + String(error && error.message ? error.message : error))
+  return { ok: false, error: String(error && error.message ? error.message : error) }
+ }
+})
+
+ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
+ try {
+ const clientId = await soundcloudClientId(Boolean(force))
+ return clientId ? { ok: true, clientId } : { ok: false, error: 'SoundCloud client id not found' }
+ } catch (error) {
+ return { ok: false, error: String(error && error.message ? error.message : error) }
+ }
+ })
+
+ ipcMain.on('leefy:version', (event) => { event.returnValue = app.getVersion() })
+ ipcMain.handle('leefy:update-check', async (_event, force) => checkForUpdates(Boolean(force)))
+
+ ipcMain.handle('leefy:open-external', async (_event, rawUrl) => {
+  try {
+   const url = new URL(String(rawUrl || ''))
+   if (url.protocol !== 'https:' || !(url.hostname === 'github.com' || url.hostname.endsWith('.github.com'))) {
+    return { ok: false, error: 'blocked url' }
+   }
+   await shell.openExternal(url.toString())
+   return { ok: true }
+  } catch (error) {
+   return { ok: false, error: String(error && error.message ? error.message : error) }
+  }
+ })
+
+ ipcMain.handle('leefy:http', async (_event, request) => {
+    try {
+      const url = new URL(String(request && request.url ? request.url : ''))
+      if (url.protocol !== 'https:' || !hostAllowed(url.hostname)) {
+        return { ok: false, status: 0, body: '', error: 'blocked host: ' + url.hostname }
+      }
+      const response = await net.fetch(url.toString(), {
+        method: request.method || 'GET',
+        headers: request.headers || {},
+        body: request.body,
+        redirect: 'follow',
+      })
+      const body = await response.text()
+      return { ok: response.ok, status: response.status, body: body.slice(0, 4000000) }
+    } catch (error) {
+      return { ok: false, status: 0, body: '', error: String(error && error.message ? error.message : error) }
+    }
+  })
+
+    protocol.handle('app', (request) => {
+      const filePath = resolveAsset(request.url)
+      if (!filePath) return new Response('Not found', { status: 404 })
+      return net.fetch(pathToFileURL(filePath).toString())
+    })
+
+    createWindow()
+    registerMediaKeys()
+    // Quiet background check: the settings pane reads the cache instantly, and a failed check
+    // never interrupts playback or opens a dialog.
+    setTimeout(() => { void checkForUpdates(false).then((result) => { if (result.available) logLine('update available ' + result.latestVersion) }) }, 15000)
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll()
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Leefy — музыка, которая растёт вместе с тобой</title>
+<meta name="description" content="Leefy — настольный плеер для Windows: один поиск по SoundCloud, YouTube Music, Spotify и Яндекс Музыке, живое «Древо музыки», текст в такт, 10-полосный эквалайзер и Discord Rich Presence." />
+<meta name="theme-color" content="#07100a" />
+<meta property="og:title" content="Leefy — музыка, которая растёт вместе с тобой" />
+<meta property="og:description" content="Один поиск. Четыре каталога. Полноэкранный плеер с текстом, эквалайзер и рекомендации, которые учатся на твоей истории." />
+<meta property="og:type" content="website" />
+<meta property="og:image" content="app.jpg" />
+<link rel="icon" href="icon.png" />
+<style>
+:root { color-scheme:dark; --bg:#07100a; --panel:#0c1710; --line:rgba(147,230,186,.14); --mint:#9be9bf; --teal:#7fe7dc; --text:#edf6ef; --muted:#95aa9d; --soft:#c8dbcf; --glow:rgba(127,231,220,.16); }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:"Segoe UI", Inter, system-ui, -apple-system, sans-serif; -webkit-font-smoothing:antialiased; }
+a { color:inherit; text-decoration:none; }
+img { max-width:100%; }
+.wrap { width:min(1120px, calc(100% - 40px)); margin:0 auto; }
+.nav { display:flex; align-items:center; justify-content:space-between; padding:26px 0; }
+.brand { display:flex; align-items:center; gap:12px; font-weight:800; letter-spacing:-.03em; font-size:20px; }
+.brand img { width:34px; height:34px; border-radius:10px; box-shadow:0 0 24px var(--glow); }
+.nav__links { display:flex; gap:26px; color:var(--muted); font-size:14px; }
+.nav__links a:hover { color:var(--text); }
+.nav__cta { border:1px solid var(--line); background:rgba(147,230,186,.06); color:var(--mint); padding:9px 16px; border-radius:999px; font-size:13px; font-weight:650; }
+.hero { position:relative; padding:64px 0 54px; overflow:hidden; }
+.hero:before { content:""; position:absolute; inset:-35% -10% auto 35%; height:620px; background:radial-gradient(circle, rgba(50,190,145,.22), transparent 62%); filter:blur(8px); pointer-events:none; }
+.eyebrow { display:inline-flex; align-items:center; gap:8px; color:var(--mint); font-size:12px; letter-spacing:.14em; text-transform:uppercase; font-weight:750; }
+.eyebrow i { width:6px; height:6px; border-radius:50%; background:var(--mint); box-shadow:0 0 12px var(--mint); }
+h1 { font-family:Georgia, "Times New Roman", serif; font-size:clamp(46px, 7vw, 92px); line-height:.94; letter-spacing:-.055em; margin:22px 0 0; max-width:940px; font-weight:500; }
+h1 em { font-style:italic; color:var(--mint); }
+.lead { color:var(--muted); font-size:clamp(16px, 1.7vw, 20px); line-height:1.62; max-width:680px; margin:26px 0 0; }
+.actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:32px; }
+.btn { display:inline-flex; align-items:center; gap:9px; border-radius:13px; padding:13px 20px; font-weight:700; font-size:14px; border:1px solid transparent; transition:transform .2s ease, background .2s ease; }
+.btn:hover { transform:translateY(-2px); }
+.btn--primary { background:var(--mint); color:#07120b; box-shadow:0 10px 34px rgba(147,230,186,.16); }
+.btn--ghost { border-color:var(--line); color:var(--text); background:rgba(255,255,255,.025); }
+.hero__meta { display:flex; gap:20px; flex-wrap:wrap; color:var(--muted); font-size:12px; margin-top:22px; }
+.hero__meta b { color:var(--text); font-weight:650; }
+.note { color:var(--muted); font-size:12px; line-height:1.6; margin:16px 0 0; }
+.visual { margin-top:52px; border:1px solid var(--line); border-radius:22px; background:linear-gradient(140deg, rgba(147,230,186,.08), rgba(127,231,220,.02) 45%, transparent); padding:10px; box-shadow:0 40px 120px rgba(0,0,0,.52); }
+.visual__bar { display:flex; align-items:center; gap:7px; padding:8px 12px 14px; }
+.visual__bar i { width:8px; height:8px; border-radius:50%; background:#273a2f; }
+.visual__bar span { margin-left:8px; color:var(--muted); font-size:11px; letter-spacing:.04em; }
+.visual__shot { border-radius:15px; overflow:hidden; background:#0d1510; border:1px solid rgba(151,224,190,.08); }
+.visual__shot img { display:block; width:100%; height:auto; }
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); margin-top:12px; }
+.stat { padding:26px 4px; }
+.stat b { display:block; font-size:22px; letter-spacing:-.03em; }
+.stat span { color:var(--muted); font-size:12px; line-height:1.5; display:block; margin-top:4px; }
+.section { padding:78px 0 0; }
+.section__head { display:flex; align-items:end; justify-content:space-between; gap:24px; margin-bottom:24px; }
+h2 { font-family:Georgia, "Times New Roman", serif; font-size:clamp(30px, 4vw, 48px); line-height:1.02; letter-spacing:-.045em; margin:0; font-weight:500; }
+.section__head p { color:var(--muted); max-width:400px; line-height:1.6; font-size:14px; margin:0; }
+.features { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+.card { padding:24px; border:1px solid var(--line); border-radius:16px; background:linear-gradient(160deg, rgba(255,255,255,.035), rgba(255,255,255,.012)); min-height:190px; display:flex; flex-direction:column; }
+.card__icon { width:34px; height:34px; display:grid; place-items:center; border-radius:10px; background:rgba(147,230,186,.09); color:var(--mint); font-size:16px; margin-bottom:20px; }
+.card h3 { font-size:15px; margin:0 0 8px; letter-spacing:-.01em; }
+.card p { color:var(--muted); font-size:13px; line-height:1.6; margin:0; }
+.card--wide { grid-column:span 2; }
+.card--accent { background:radial-gradient(360px 180px at 0% 0%, rgba(147,230,186,.12), transparent 70%), linear-gradient(160deg, rgba(255,255,255,.035), rgba(255,255,255,.012)); }
+.steps { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+.step { border-top:1px solid var(--line); padding:18px 0 0; }
+.step b { display:block; color:var(--mint); font-size:12px; margin-bottom:10px; }
+.step h3 { font-size:15px; margin:0 0 6px; }
+.step p { color:var(--muted); font-size:13px; line-height:1.6; margin:0; }
+.gallery { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.shot { border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--panel); }
+.shot--wide { grid-column:1 / -1; }
+.shot img { display:block; width:100%; height:auto; }
+.shot figcaption { padding:13px 16px 15px; color:var(--muted); font-size:12px; line-height:1.5; border-top:1px solid var(--line); }
+.shot figcaption b { color:var(--text); font-weight:650; display:block; margin-bottom:2px; }
+.quote { border:1px solid var(--line); border-radius:18px; padding:26px 28px; background:linear-gradient(150deg, rgba(147,230,186,.07), rgba(255,255,255,.012)); }
+.quote p { font-family:Georgia, serif; font-size:clamp(20px, 2.4vw, 28px); line-height:1.35; margin:0; letter-spacing:-.02em; }
+.quote span { display:block; color:var(--muted); font-size:12px; margin-top:14px; }
+.cta { margin-top:78px; border:1px solid var(--line); border-radius:20px; padding:34px; display:flex; align-items:center; justify-content:space-between; gap:24px; background:radial-gradient(600px 180px at 20% 0%, rgba(147,230,186,.13), transparent 70%), var(--panel); }
+.cta h2 { font-size:clamp(24px, 3vw, 34px); }
+.cta p { color:var(--muted); margin:8px 0 0; font-size:14px; line-height:1.55; }
+footer { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:34px 0 40px; margin-top:54px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+footer a { color:var(--soft); }
+footer span:last-child { text-align:right; }
+@media (max-width:820px) { .features, .steps, .gallery { grid-template-columns:1fr; } .card--wide, .shot--wide { grid-column:auto; } .nav__links { display:none; } .stats { grid-template-columns:1fr 1fr; } .stat { padding:18px 0; } .cta, .section__head { flex-direction:column; align-items:flex-start; } }
+@media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<header class="wrap nav">
+<a class="brand" href="#top"><img src="icon.png" alt="Логотип Leefy" /> Leefy</a>
+<nav class="nav__links"><a href="#features">Возможности</a><a href="#tree">Древо музыки</a><a href="#shots">Скриншоты</a><a href="#updates">Обновления</a></nav>
+<a class="nav__cta" href="https://github.com/skv1nz/leefy/releases/latest">Скачать</a>
+</header>
+<main id="top">
+<section class="wrap hero">
+<span class="eyebrow"><i></i> Музыка, которая растёт вместе с тобой</span>
+<h1>Один поиск.<br><em>Четыре</em> каталога.</h1>
+<p class="lead">Leefy — спокойный настольный плеер для Windows. Ищет сразу в SoundCloud, YouTube Music, Spotify и Яндекс Музыке, сам выбирает источник, где трек действительно играет, и собирает личную волну из того, что ты слушаешь.</p>
+<div class="actions"><a class="btn btn--primary" href="https://github.com/skv1nz/leefy/releases/latest">Скачать для Windows →</a><a class="btn btn--ghost" href="#features">Что внутри</a></div>
+<div class="hero__meta"><span><b>4</b> каталога в поиске</span><span><b>10</b> полос эквалайзера</span><span><b>0</b> подписок</span></div>
+<p class="note">Портативная сборка. Без установки и без аккаунта для базового поиска. Spotify и Яндекс Музыка подключаются в настройках, если нужен их каталог.</p>
+<div class="visual" aria-label="Интерфейс Leefy">
+ <div class="visual__bar"><i></i><i></i><i></i><span>Leefy — музыка, которая растёт</span></div>
+ <div class="visual__shot"><img src="app.jpg" width="1600" height="1000" alt="Экран «Древо музыки» в Leefy: обложка, настроение, жанры и рекомендации" /></div>
+</div>
+</section>
+<div class="wrap stats">
+<div class="stat"><b>SoundCloud</b><span>полные треки и независимые релизы</span></div>
+<div class="stat"><b>YouTube Music</b><span>клипы и записи, которых нет на SoundCloud</span></div>
+<div class="stat"><b>Spotify</b><span>каталог и метаданные для точного поиска</span></div>
+<div class="stat"><b>Яндекс Музыка</b><span>русскоязычный каталог и релизы</span></div>
+</div>
+<section class="wrap section" id="features">
+<div class="section__head"><h2>Меньше интерфейса.<br>Больше музыки.</h2><p>Ничего не мигает и не просит внимания. Только трек, обложка и инструменты, которые действительно нужны.</p></div>
+<div class="features">
+<article class="card card--wide card--accent"><div class="card__icon">⌕</div><h3>Один поиск вместо четырёх вкладок</h3><p>Введи название или исполнителя — Leefy опросит SoundCloud, YouTube Music, Spotify и Яндекс Музыку, уберёт дубли и покажет один список. Если на одном источнике трек не открывается, плеер попробует другой, а не оставит тебя с ошибкой.</p></article>
+<article class="card"><div class="card__icon">♫</div><h3>Звук под себя</h3><p>10-полосный эквалайзер, готовые пресеты, предусиление и живой спектр. Настройки сохраняются между запусками.</p></article>
+<article class="card"><div class="card__icon">¶</div><h3>Текст в такт</h3><p>Полноэкранный плеер подсвечивает строку и слово, прокручивает текст и не теряет его при смене трека.</p></article>
+<article class="card"><div class="card__icon">◉</div><h3>Discord Rich Presence</h3><p>Обложка, название, исполнитель и прогресс в профиле. Когда музыка на паузе — фирменный логотип Leefy.</p></article>
+<article class="card card--wide"><div class="card__icon">↗</div><h3>Живёт рядом с системой</h3><p>Медиаклавиши, запоминание позиции и размера окна, локальный кэш обложек и аудио, аккуратный медиапрокси. Ничего не нужно настраивать заново после перезапуска.</p></article>
+</div>
+</section>
+<section class="wrap section" id="tree">
+<div class="section__head"><h2>«Древо музыки»<br>не угадывает. <em>Слушает.</em></h2><p>Рекомендации строятся на твоей истории, лайках и количестве прослушиваний — а не на случайном списке.</p></div>
+<div class="features">
+<article class="card card--wide"><div class="card__icon">⌁</div><h3>Ветви из твоего вкуса</h3><p>Алгоритм считает вес исполнителей и жанров, добавляет настроение и время суток, а затем собирает волну с ограничением на одного артиста и один жанр. Первые шесть ветвей не повторяют исполнителя, поэтому список не превращается в один альбом.</p></article>
+<article class="card"><div class="card__icon">◐</div><h3>Три характера</h3><p>«Знакомое» держится за любимые треки, «Новое» ищет редкое и неизвестное, «Смесь» балансирует.</p></article>
+<article class="card"><div class="card__icon">☼</div><h3>Настроение и жанр</h3><p>Спокойное, весёлое, грустное, энергия, ночь, фокус — или один конкретный жанр. Волна перестраивается сразу.</p></article>
+</div>
+</section>
+<section class="wrap section" id="shots">
+<div class="section__head"><h2>Как это выглядит</h2><p>Настоящие экраны приложения, а не нарисованные макеты. Обложка трека перекрашивает весь интерфейс.</p></div>
+<div class="gallery">
+<figure class="shot shot--wide"><img src="app.jpg" width="1600" height="1000" loading="lazy" alt="«Древо музыки»: обложка, настроение, характер и жанры" /><figcaption><b>Древо музыки</b>Настроение, характер, жанр и личная статистика — на одном экране.</figcaption></figure>
+<figure class="shot"><img src="player.jpg" width="1600" height="1000" loading="lazy" alt="Полноэкранный плеер Leefy с текстом песни" /><figcaption><b>Полноэкранный плеер</b>Обложка, прогресс и текст, который движется вместе с треком.</figcaption></figure>
+<figure class="shot"><img src="equalizer.jpg" width="1600" height="1000" loading="lazy" alt="10-полосный эквалайзер Leefy с пресетами" /><figcaption><b>Эквалайзер</b>Десять полос, пресеты, предусиление и спектр в реальном времени.</figcaption></figure>
+</div>
+</section>
+<section class="wrap section" id="start">
+<div class="section__head"><h2>Начать —<br>десять секунд.</h2><p>Скачай, открой, найди трек. Leefy сам разберётся с источниками и обложками.</p></div>
+<div class="steps"><div class="step"><b>01</b><h3>Скачай сборку</h3><p>Windows-архив лежит в разделе Releases на GitHub. Распакуй в любую папку — установщик не нужен.</p></div><div class="step"><b>02</b><h3>Найди музыку</h3><p>Введи трек или исполнителя. Для Spotify и Яндекс Музыки можно добавить ключи в настройках, SoundCloud и YouTube работают сразу.</p></div><div class="step"><b>03</b><h3>Включи свою волну</h3><p>Слушай, лайкай и возвращайся в «Древо музыки»: оно будет расти вместе с твоей историей.</p></div></div>
+</section>
+<section class="wrap section" id="updates">
+<div class="quote"><p>«Leefy не пытается быть стримингом. Это плеер, который уважает твою библиотеку, твой вкус и твой процессор».</p><span>Обновления приходят через GitHub Releases. Приложение само проверяет новую версию и показывает её в настройках — без фоновых загрузок и навязчивых окон.</span></div>
+</section>
+<section class="wrap" id="github"><div class="cta"><div><h2>Leefy на GitHub</h2><p>Исходники, релизы и история изменений. Поставь звезду, если плеер прижился.</p></div><a class="btn btn--primary" href="https://github.com/skv1nz/leefy">Открыть GitHub ↗</a></div></section>
+</main>
+<footer class="wrap"><span>© <span id="year">2026</span> Leefy. Музыка, которая растёт вместе с тобой.</span><span><a href="https://github.com/skv1nz/leefy">GitHub</a> · <a href="https://github.com/skv1nz/leefy/releases/latest">Releases</a></span></footer>
+<script>document.getElementById("year").textContent = new Date().getFullYear();</script>
+</body>
+</html>
