@@ -6,6 +6,9 @@ dist/
 # Packaged Electron runtime (download a release, or rebuild from desktop/app)
 desktop/Leefy/
 
+# Local portable builds
+Leefy-*.zip
+
 # Logs, caches, secrets
 *.log
 .env

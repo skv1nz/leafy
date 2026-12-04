@@ -222,25 +222,12 @@ h1, h2, h3, p { margin: 0; }
 .app[data-seek='true'] .seekbar__buffer,
 .app[data-seek='true'] .seekbar__thumb { transition: transform 240ms linear, opacity 180ms var(--ease); }
 
-.app[data-seek='true'] .seekbar__fill::after {
- content: '';
- position: absolute;
- inset: 0;
- background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
- background-size: 180px 100%;
- background-repeat: no-repeat;
- opacity: 0.6;
- animation: seekShine 2.6s linear infinite;
-}
-
-@keyframes seekShine {
- from { background-position: -180px 0; }
- to { background-position: calc(100% + 180px) 0; }
-}
+/* The old moving sheen was a continuously animated translucent layer. Even after switching it
+   from background-position to transform it cost ~0.57 cores on a 180 Hz display, so it is gone:
+   the smooth progress setting still animates the thumb and buffer below. */
 
 @media (prefers-reduced-motion: reduce) {
  .weather i { animation: none; }
- .app[data-seek='true'] .seekbar__fill::after { animation: none; }
 }
 
 /* ---------- settings tabs and theme editor ---------- */

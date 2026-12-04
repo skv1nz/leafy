@@ -489,6 +489,40 @@ async start(track: Track, from = 0, crossfade = DEFAULT_CROSSFADE) {
  return this.duration
  }
 
+ /**
+  * play() can resolve before the first sample reaches the output. A stalled SoundCloud HLS
+  * segment would then leave the bar claiming to play while the clock stays at 0:00 forever.
+  * Give the source a few seconds to move, so the caller can try the next candidate.
+  */
+ waitStarted(limit = 6000): Promise<boolean> {
+  const audio = this.element
+  if (!audio) return Promise.resolve(true)
+  if (audio.currentTime > 0.1) return Promise.resolve(true)
+  return new Promise((resolve) => {
+   let settled = false
+   let timer = 0
+   const cleanup = () => {
+    window.clearTimeout(timer)
+    audio.removeEventListener('timeupdate', check)
+    audio.removeEventListener('playing', check)
+    audio.removeEventListener('error', check)
+   }
+   const finish = (started: boolean) => {
+    if (settled) return
+    settled = true
+    cleanup()
+    resolve(started)
+   }
+   const check = () => {
+    if (audio.currentTime > 0.1) finish(true)
+    else if (audio.error || audio.paused) finish(false)
+   }
+   audio.addEventListener('timeupdate', check)
+   audio.addEventListener('playing', check)
+   audio.addEventListener('error', check)
+   timer = window.setTimeout(() => finish(false), limit)
+  })
+ }
 
  pause() {
  if (!this.playing) return

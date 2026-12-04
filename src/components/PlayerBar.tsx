@@ -35,11 +35,19 @@ function rateText(value: number, locale: string): string {
  if (!badge || !focused) return
  let frames = 0
  let last = performance.now()
+ // The first frames after a view mounts include layout, audio setup and image decode. Counting
+ // them made the badge flash 5 fps on a machine that renders at 180; skip the warm-up window.
+ let warmUntil = last + 500
  let raf = 0
  let alive = true
  let sampling = false
  let hovered = false
  const tick = (now: number) => {
+ if (now < warmUntil) {
+ last = now
+ if (alive && sampling) raf = requestAnimationFrame(tick)
+ return
+ }
  frames += 1
  const span = now - last
  if (span >= 500) {
@@ -49,11 +57,12 @@ function rateText(value: number, locale: string): string {
  }
  if (alive && sampling) raf = requestAnimationFrame(tick)
  }
- const start = () => {
+ const start = (fresh = false) => {
  if (sampling) return
  sampling = true
  frames = 0
  last = performance.now()
+ if (fresh) warmUntil = last + 500
  raf = requestAnimationFrame(tick)
  }
  const stop = () => {
@@ -64,8 +73,8 @@ function rateText(value: number, locale: string): string {
  // One short sample on arrival gives the badge a real number; after that it measures
  // only while the pointer is over it. A permanent rAF keeps the compositor awake at
  // the display refresh rate and used to cost several percent of a core even in pause.
- const initial = window.setTimeout(() => { if (!hovered) stop() }, 1200)
- start()
+ const initial = window.setTimeout(() => { if (!hovered) stop() }, 2200)
+ start(true)
  const onEnter = () => { hovered = true; start() }
  const onLeave = () => { hovered = false; stop() }
  badge.addEventListener('pointerenter', onEnter)
@@ -80,7 +89,7 @@ function rateText(value: number, locale: string): string {
  }, [focused])
  return (
  <span ref={badgeRef} className="fps" title={hint}>
- <span ref={valueRef}>60</span> fps
+ <span ref={valueRef}>—</span> fps
  </span>
  )
 }

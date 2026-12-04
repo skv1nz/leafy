@@ -626,10 +626,16 @@ useEffect(() => {
           if (request !== playRequestRef.current) return
           await engine.prepare(candidate)
           const length = await engine.start(candidate, 0, crossfadeRef.current)
-    performance.measure('leefy:play-start', { start: playStarted, end: performance.now() })
+          const started = await engine.waitStarted(6000)
           if (request !== playRequestRef.current) return
           // 0 means another track took over while this one was still buffering.
           if (!length) return
+          if (!started) {
+            // A paused player is not a stalled source: the listener stopped it on purpose.
+            if (!engine.isPlaying()) return
+            throw new Error('stream stalled: ' + candidate.source)
+          }
+    performance.measure('leefy:play-start', { start: playStarted, end: performance.now() })
           played = true
           setDuration(length)
           setPlaying(true)
@@ -954,7 +960,10 @@ useEffect(() => {
   const togglePlay = useCallback(() => {
     const track = currentRef.current
     if (!track) {
-      void playAt(CATALOG[0])
+      // CATALOG is intentionally empty in a real-source build; the old fallback handed
+      // undefined to playAt and crashed on track.artworkUrl. Use whatever the user already has.
+      const fallback = queueRef.current[0] ?? orderRef.current[0] ?? Object.values(persisted.tracks)[0]
+      if (fallback) void playAt(fallback)
       return
     }
     if (track.source === 'youtube' && !youtubeRef.current) {

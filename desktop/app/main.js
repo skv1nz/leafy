@@ -709,17 +709,26 @@ async function checkForUpdates(force = false) {
   // answers 403 when it is exhausted. The public Atom feeds carry the same newest tag and have
   // no such limit, so the updater never depends on an account or a token.
   const feed = async (kind) => {
-    const response = await net.fetch(`https://github.com/${LEEFY_UPDATE_REPO}/${kind}.atom`, { headers })
+    // The CDN in front of github.com can keep a deleted release for a few minutes. A unique query
+    // string makes the check see the feed as it is now, not the copy cached for the last reader.
+    const response = await net.fetch(`https://github.com/${LEEFY_UPDATE_REPO}/${kind}.atom?t=${Date.now()}`, { headers: { ...headers, 'Cache-Control': 'no-cache' } })
     if (!response.ok) return null
     const xml = await response.text()
-    const entry = xml.match(/<entry>[\s\S]*?<title>([^<]+)<\/title>[\s\S]*?<link[^>]*href="([^"]+)"/)
-    if (!entry) return null
-    const updated = xml.match(/<entry>[\s\S]*?<updated>([^<]+)<\/updated>/)
-    return {
-      version: entry[1].replace(/&amp;/g, '&').trim(),
-      url: entry[2],
-      publishedAt: updated ? updated[1] : '',
+    // Do not read the feed's own <title> or the first global <link>: both belong to the feed,
+    // not the release. Entries carry the tag in their id, e.g. .../Repository/123/v0.2.1.
+    const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((match) => {
+      const block = match[1]
+      const id = block.match(/<id>[^<]*\/([^/<]+)<\/id>/)
+      const link = block.match(/<link[^>]*href="([^"]+)"/)
+      const updated = block.match(/<updated>([^<]+)<\/updated>/)
+      const raw = (id ? id[1] : (link ? decodeURIComponent(link[1].split('/').pop() || '') : '')).replace(/^v/i, '').trim()
+      return { version: raw, url: link ? link[1].replace(/&amp;/g, '&') : '', publishedAt: updated ? updated[1] : '' }
+    }).filter((entry) => entry.version && /^\d+(?:\.\d+)*/.test(entry.version))
+    let best = null
+    for (const entry of entries) {
+      if (!best || versionIsNewer(entry.version, best.version)) best = entry
     }
+    return best
   }
   try {
     // Releases first; tags cover the window before the first release is published.
