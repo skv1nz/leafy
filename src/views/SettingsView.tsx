@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store'
 import { ADAPTER_BY_ID } from '../sources'
 import { SOURCE_META, type SourceId } from '../data/types'
-import { applyPreset, DEFAULT_THEME, THEME_PRESETS, type ThemePreset, type WeatherKind } from '../lib/theme'
+import { applyPreset, DEFAULT_THEME, THEME_PRESETS, type BackgroundMode, type ThemePreset, type WeatherKind } from '../lib/theme'
+import { backgroundFromFile } from '../lib/background'
+import { clearBackgroundGif, loadBackgroundGif, saveBackgroundGif } from '../lib/backgroundStore'
 import type { UpdateStatus } from '../lib/net'
+import { clearAutomaticCache, offlineSummary, primeOfflineCache, subscribeOffline, type OfflineSummary } from '../audio/offline'
 
 const KEY_FIELDS: Array<{ id: 'spotify' | 'soundcloud' | 'yandex'; key: 'settings.spotifyToken' | 'settings.soundcloudId' | 'settings.yandexToken' }> = [
   { id: 'spotify', key: 'settings.spotifyToken' },
@@ -19,6 +22,13 @@ const THEME_LABEL = {
  ember: 'settings.theme.ember',
  mono: 'settings.theme.mono',
 } as const
+function formatCacheBytes(value: number): string {
+  if (!value) return '0 МБ'
+  if (value < 1024 * 1024) return Math.max(1, Math.round(value / 1024)) + ' КБ'
+  const mb = value / 1024 / 1024
+  return (mb >= 100 ? Math.round(mb) : mb.toFixed(1)) + ' МБ'
+}
+
 const WEATHER_LABEL = {
  off: 'settings.weather.off',
  rain: 'settings.weather.rain',
@@ -30,10 +40,23 @@ export function SettingsView() {
   const {
     t, locale, setLocale, credentials, setCredentials, sourceStatus, setSourceStatus, resetData, setView,
     crossfade, streamPolicy, setStreamSettings, searchSources, setSearchSources,
- discordRpc, setDiscordRpc, theme, setTheme,
+ discordRpc, setDiscordRpc, cachePlayed, setCachePlayed, cacheLimitMb, setCacheLimitMb, theme, setTheme,
   } = useStore()
+  const [cacheSummary, setCacheSummary] = useState<OfflineSummary>(offlineSummary())
+  useEffect(() => {
+    void primeOfflineCache()
+    return subscribeOffline(setCacheSummary)
+  }, [])
   const [tab, setTab] = useState<'theme' | 'sources' | 'app'>('theme')
  const [checking, setChecking] = useState<string | null>(null)
+ const [wallpaperBusy, setWallpaperBusy] = useState(false)
+ const [wallpaperError, setWallpaperError] = useState('')
+ const wallpaperInput = useRef<HTMLInputElement | null>(null)
+ const [gifBusy, setGifBusy] = useState(false)
+ const [gifError, setGifError] = useState('')
+ const [gifUrl, setGifUrl] = useState('')
+ const [gifInfo, setGifInfo] = useState<{ width: number; height: number; low: boolean; ratio: boolean } | null>(null)
+ const gifInput = useRef<HTMLInputElement | null>(null)
  // The field is typed in, so it keeps its own text until the user leaves it. Every other
  // control writes the stored value; this one follows it unless it is being edited.
  const [crossfadeDraft, setCrossfadeDraft] = useState(() => String(crossfade))
@@ -53,6 +76,23 @@ export function SettingsView() {
  setCrossfadeDraft(String(next))
  if (next !== crossfade) setStreamSettings({ crossfade: next })
  }
+  useEffect(() => {
+    if (theme.backgroundGif !== 'stored') { setGifUrl(''); return }
+    let alive = true
+    let url = ''
+    void loadBackgroundGif().then((blob) => {
+      if (!alive) return
+      if (!blob) { setGifError(t('settings.gifMissing')); return }
+      url = URL.createObjectURL(blob)
+      setGifUrl(url)
+      setGifError('')
+    }).catch(() => { if (alive) setGifError(t('settings.gifFailed')) })
+    return () => {
+      alive = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [theme.backgroundGif, t])
+
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [updateBusy, setUpdateBusy] = useState(false)
@@ -94,6 +134,69 @@ export function SettingsView() {
     } finally {
       setChecking(null)
     }
+  }
+
+  const pickWallpaper = async (file: File | undefined) => {
+    if (!file) return
+    setWallpaperBusy(true)
+    setWallpaperError('')
+    try {
+      setTheme({ backgroundMode: 'custom', backgroundImage: await backgroundFromFile(file) })
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : ''
+      setWallpaperError(reason === 'background-size' ? t('settings.wallpaperTooLarge') : reason === 'background-large' ? t('settings.wallpaperTooLarge') : t('settings.wallpaperFailed'))
+    } finally {
+      setWallpaperBusy(false)
+      if (wallpaperInput.current) wallpaperInput.current.value = ''
+    }
+  }
+
+  const chooseBackground = (mode: BackgroundMode) => {
+    if (mode === 'color') {
+      setTheme({ backgroundMode: 'color', background: theme.background || '#07110b', preset: 'custom' })
+      return
+    }
+    setTheme({ backgroundMode: mode })
+  }
+
+  const pickGif = async (file: File | undefined) => {
+    if (!file) return
+    setGifBusy(true)
+    setGifError('')
+    setGifInfo(null)
+    let url = ''
+    try {
+      if (file.type !== 'image/gif' && !/\.gif$/i.test(file.name)) throw new Error('gif-type')
+      if (file.size > 40 * 1024 * 1024) throw new Error('gif-size')
+      url = URL.createObjectURL(file)
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      const width = image.naturalWidth
+      const height = image.naturalHeight
+      if (!width || !height) throw new Error('gif-broken')
+      const screenWidth = window.screen.width
+      const screenHeight = window.screen.height
+      const ratio = Math.abs((width / height) / (screenWidth / screenHeight) - 1) > 0.03
+      const low = width < screenWidth * 0.8 || height < screenHeight * 0.8
+      await saveBackgroundGif(file)
+      setGifInfo({ width, height, low, ratio })
+      setTheme({ backgroundMode: 'gif', backgroundGif: 'stored' })
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : ''
+      setGifError(reason === 'gif-size' ? t('settings.gifTooLarge') : reason === 'gif-type' ? t('settings.gifType') : t('settings.gifFailed'))
+    } finally {
+      if (url) URL.revokeObjectURL(url)
+      setGifBusy(false)
+      if (gifInput.current) gifInput.current.value = ''
+    }
+  }
+
+  const removeGif = async () => {
+    await clearBackgroundGif().catch(() => undefined)
+    setGifInfo(null)
+    setGifUrl('')
+    setTheme({ backgroundGif: '', backgroundMode: 'cover' })
   }
 
   return (
@@ -165,6 +268,60 @@ export function SettingsView() {
  </label>
  {theme.background && <button className="textbtn" onClick={() => setTheme({ background: '' })}>{t('settings.themeClear')}</button>}
  </div>
+ </div>
+
+ <div className="themecard themecard--wallpaper">
+ <strong>{t('settings.backgroundSource')}</strong>
+ <p className="themecard__hint">{t('settings.backgroundHint')}</p>
+ <div className="segmented segmented--bg" role="group" aria-label={t('settings.backgroundSource')}>
+ <button className={theme.backgroundMode === 'cover' ? 'is-active' : ''} aria-pressed={theme.backgroundMode === 'cover'} onClick={() => chooseBackground('cover')}>{t('settings.backgroundCover')}</button>
+ <button className={theme.backgroundMode === 'custom' ? 'is-active' : ''} aria-pressed={theme.backgroundMode === 'custom'} onClick={() => chooseBackground('custom')}>{t('settings.backgroundCustom')}</button>
+ <button className={theme.backgroundMode === 'color' ? 'is-active' : ''} aria-pressed={theme.backgroundMode === 'color'} onClick={() => chooseBackground('color')}>{t('settings.backgroundColorMode')}</button>
+ <button className={theme.backgroundMode === 'gif' ? 'is-active' : ''} aria-pressed={theme.backgroundMode === 'gif'} onClick={() => chooseBackground('gif')}>{t('settings.backgroundGifMode')}</button>
+ </div>
+ {theme.backgroundMode === 'custom' && (
+ <div className="wallpaper">
+ <div className="wallpaper__preview" style={theme.backgroundImage ? { backgroundImage: `url("${theme.backgroundImage}")` } : { background: theme.background || 'var(--bg-base)' }}>
+ {!theme.backgroundImage && <span>{t('settings.wallpaperEmpty')}</span>}
+ </div>
+ <div className="wallpaper__actions">
+ <button className="btn btn--primary" onClick={() => wallpaperInput.current?.click()} disabled={wallpaperBusy}>{wallpaperBusy ? t('settings.wallpaperWorking') : t('settings.wallpaperChoose')}</button>
+ {theme.backgroundImage && <button className="textbtn" onClick={() => setTheme({ backgroundImage: '', backgroundMode: 'cover' })}>{t('settings.wallpaperRemove')}</button>}
+ <small>{t('settings.wallpaperNote')}</small>
+ </div>
+ </div>
+ )}
+ {theme.backgroundMode === 'color' && (
+  <div className="wallpaper">
+  <div className="wallpaper__preview" style={{ background: theme.background || '#07110b' }} />
+  <div className="wallpaper__actions">
+  <label className="wallpaper__color">{t('settings.backgroundColor')}
+  <span className="wallpaper__swatch" style={{ background: theme.background || '#07110b' }}>
+  <input type="color" value={theme.background || '#07110b'} onChange={(event) => setTheme({ backgroundMode: 'color', background: event.target.value, preset: 'custom' })} />
+  </span>
+  </label>
+  <small>{t('settings.colorNote')}</small>
+  </div>
+  </div>
+  )}
+  {theme.backgroundMode === 'gif' && (
+  <div className="wallpaper">
+  <div className="wallpaper__preview" style={gifUrl ? { backgroundImage: 'url("' + gifUrl + '")' } : { background: theme.background || 'var(--bg-base)' }}>
+  {!gifUrl && <span>{t('settings.gifEmpty')}</span>}
+  </div>
+  <div className="wallpaper__actions">
+  <button className="btn btn--primary" onClick={() => gifInput.current?.click()} disabled={gifBusy}>{gifBusy ? t('settings.gifWorking') : t('settings.gifChoose')}</button>
+  {theme.backgroundGif === 'stored' && <button className="textbtn" onClick={() => void removeGif()}>{t('settings.gifRemove')}</button>}
+  <small>{t('settings.gifNote')}</small>
+  </div>
+  {gifInfo?.low && <p className="wallpaper__warn">{t('settings.gifLowRes', { width: gifInfo.width, height: gifInfo.height, screenWidth: window.screen.width, screenHeight: window.screen.height })}</p>}
+  {gifInfo?.ratio && <p className="wallpaper__warn">{t('settings.gifAspectWarn')}</p>}
+  </div>
+  )}
+  {gifError && <p className="account-error">{gifError}</p>}
+{wallpaperError && <p className="account-error">{wallpaperError}</p>}
+ <input ref={wallpaperInput} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void pickWallpaper(event.target.files?.[0])} />
+  <input ref={gifInput} hidden type="file" accept="image/gif" onChange={(event) => void pickGif(event.target.files?.[0])} />
  </div>
  </div>
 
@@ -330,6 +487,55 @@ export function SettingsView() {
             {!streamPolicy.youtube && !streamPolicy.previews && (
               <p className="settings__warn">{t('settings.noFallbacks')}</p>
             )}
+          </div>
+        </div>
+      </section>
+
+      <section className="panel" hidden={tab !== 'app'}>
+        <header className="shelf__head">
+          <div>
+            <h2 className="h2">{t('download.cacheStorage')}</h2>
+            <p className="shelf__sub">{t('download.autoHint')}</p>
+          </div>
+        </header>
+        <div className="settingrows">
+          <div className="settingrow settingrow--stack">
+            <div className="settingrow__text">
+              <strong>{t('download.auto')}</strong>
+              <p>{t('download.autoHint')}</p>
+            </div>
+            <label className="toggle">
+              <input type="checkbox" checked={cachePlayed} onChange={(event) => setCachePlayed(event.target.checked)} />
+              <span className="toggle__track" aria-hidden="true"><span className="toggle__thumb" /></span>
+              <span className="toggle__text">
+                {t('download.auto')}
+                <em>{t('download.autoHint')}</em>
+              </span>
+            </label>
+            <div className="cachebox">
+              <div className="cachebox__head">
+                <span>{t('download.limit')}</span>
+                <strong>{cacheLimitMb >= 1024 ? (cacheLimitMb / 1024).toFixed(cacheLimitMb % 1024 ? 1 : 0) + ' ГБ' : cacheLimitMb + ' МБ'}</strong>
+              </div>
+              <div className="segmented" role="group" aria-label={t('download.limit')}>
+                {[512, 1024, 2048, 4096].map((value) => (
+                  <button key={value} className={cacheLimitMb === value ? 'is-active' : ''} onClick={() => setCacheLimitMb(value)}>
+                    {value >= 1024 ? value / 1024 + ' ГБ' : value + ' МБ'}
+                  </button>
+                ))}
+              </div>
+              <div className="cachebox__foot">
+                <span>{t('download.usage', { size: formatCacheBytes(cacheSummary.bytes), count: cacheSummary.count })}</span>
+                <button
+                  type="button"
+                  className="linkbtn"
+                  disabled={cacheSummary.count === cacheSummary.pinnedCount}
+                  onClick={() => { void clearAutomaticCache() }}
+                >
+                  {t('download.clearAuto')}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </section>

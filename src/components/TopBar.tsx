@@ -4,7 +4,7 @@ import { IconBack, IconForward, IconSearch } from './Icons'
 import type { View } from '../state/store'
 
 const TITLES: Record<View, 'discover.waveTitle' | 'nav.search' | 'nav.library' | 'nav.playlists' | 'nav.artists'
- | 'nav.drops' | 'nav.stats' | 'nav.equalizer' | 'nav.settings'> = {
+ | 'nav.drops' | 'nav.stats' | 'nav.recap' | 'nav.equalizer' | 'nav.settings' | 'account.title' | 'transfer.title'> = {
  discover: 'discover.waveTitle',
  search: 'nav.search',
  library: 'nav.library',
@@ -14,8 +14,11 @@ const TITLES: Record<View, 'discover.waveTitle' | 'nav.search' | 'nav.library' |
  artist: 'nav.artists',
  releases: 'nav.drops',
  stats: 'nav.stats',
+ recap: 'nav.recap',
  equalizer: 'nav.equalizer',
  settings: 'nav.settings',
+ account: 'account.title',
+ transfer: 'transfer.title',
 }
 
 export function TopBar() {

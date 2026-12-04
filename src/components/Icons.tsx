@@ -62,6 +62,14 @@ export const IconStats = ({ size = 20, strokeWidth = 1.6 }: IconProps) => (
   <svg {...base(size)} strokeWidth={strokeWidth}><path d="M4 19.5h16" /><path d="M7 16V11M12 16V6.5M17 16v-7" /></svg>
 )
 
+export const IconRecap = ({ size = 20, strokeWidth = 1.6 }: IconProps) => (
+  <svg {...base(size)} strokeWidth={strokeWidth}>
+    <path d="M8 4h8v4.5a4 4 0 0 1-8 0V4Z" />
+    <path d="M8 5.5H5v1.8A3.2 3.2 0 0 0 8.2 10.5M16 5.5h3v1.8a3.2 3.2 0 0 1-3.2 3.2" />
+    <path d="M12 12.5V17M9 20h6" />
+  </svg>
+)
+
 export const IconSliders = ({ size = 20, strokeWidth = 1.6 }: IconProps) => (
   <svg {...base(size)} strokeWidth={strokeWidth}><path d="M4 8h10M18 8h2M4 16h4M12 16h8" /><circle cx="16" cy="8" r="2" /><circle cx="10" cy="16" r="2" /></svg>
 )
@@ -112,10 +120,22 @@ export const IconExpand = ({ size = 16, strokeWidth = 1.7 }: IconProps) => (
   </svg>
 )
 
+export const IconDownload = ({ size = 19, strokeWidth = 1.7 }: IconProps) => (
+  <svg {...base(size)} strokeWidth={strokeWidth}><path d="M12 4.2v10.4" /><path d="m7.6 10.4 4.4 4.4 4.4-4.4" /><path d="M5 19.4h14" /></svg>
+)
+
 export const IconClose = ({ size = 18, strokeWidth = 1.8 }: IconProps) => (
   <svg {...base(size)} strokeWidth={strokeWidth}><path d="m6 6 12 12M18 6 6 18" /></svg>
 )
 
 export const IconSpark = ({ size = 18, strokeWidth = 1.6 }: IconProps) => (
   <svg {...base(size)} strokeWidth={strokeWidth}><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9 12 3.5Z" /></svg>
+)
+
+export const IconUser = ({ size = 20, strokeWidth = 1.6 }: IconProps) => (
+  <svg {...base(size)} strokeWidth={strokeWidth}><circle cx="12" cy="8.4" r="3.5" /><path d="M5.2 19.2c.8-3.2 3.3-5 6.8-5s6 1.8 6.8 5" /></svg>
+)
+
+export const IconTransfer = ({ size = 20, strokeWidth = 1.6 }: IconProps) => (
+  <svg {...base(size)} strokeWidth={strokeWidth}><path d="M4 8h14M14 3.8 18.2 8 14 12.2M20 16H6M10 11.8 5.8 16 10 20.2" /></svg>
 )

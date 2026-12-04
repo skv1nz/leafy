@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, protocol, net, ipcMain, globalShortcut, screen, Tray, nativeImage } = require('electron')
+const { app, BrowserWindow, Menu, shell, protocol, net, ipcMain, globalShortcut, screen, Tray, nativeImage, dialog } = require('electron')
 const nodeNet = require('node:net')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -745,12 +745,19 @@ async function checkForUpdates(force = false) {
     let notes = ''
     let publishedAt = hit ? hit.publishedAt : ''
     const clean = latestVersion.replace(/^v/i, '')
+    const available = Boolean(clean) && versionIsNewer(clean, currentVersion)
+    // The portable Windows archive follows a predictable name, so an available update can
+    // start downloading with one click instead of sending people hunting through the release.
+    const downloadUrl = available && process.platform === 'win32' && clean
+      ? `https://github.com/${LEEFY_UPDATE_REPO}/releases/latest/download/Leefy-${clean}-win-x64.zip`
+      : ''
     const value = {
       ok: true,
       configured: true,
       currentVersion,
       latestVersion: clean || currentVersion,
-      available: Boolean(clean) && versionIsNewer(clean, currentVersion),
+      available,
+      downloadUrl,
       url,
       notes: notes.slice(0, 4000),
       publishedAt,
@@ -1048,6 +1055,32 @@ app.on('second-instance', () => { showMainWindow() })
     await startMediaProxy()
  // First launch has no cache: answer the first hover from the bundled id and refresh it now.
 
+    ipcMain.handle('leefy:save-file', async (event, payload) => {
+      try {
+        const name = path.basename(String(payload && payload.name ? payload.name : 'Leefy track.mp3'))
+        const mime = String(payload && payload.mime ? payload.mime : 'application/octet-stream')
+        const raw = payload && payload.data
+        if (!raw) return { ok: false, error: 'empty file' }
+        const data = Buffer.isBuffer(raw) ? raw : Buffer.from(raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw)
+        if (!data.length) return { ok: false, error: 'empty file' }
+        const extension = path.extname(name).replace('.', '').toLowerCase()
+        const filters = extension
+          ? [{ name: extension.toUpperCase(), extensions: [extension] }, { name: 'All files', extensions: ['*'] }]
+          : [{ name: 'All files', extensions: ['*'] }]
+        const owner = BrowserWindow.fromWebContents(event.sender) || mainWindow
+        const result = await dialog.showSaveDialog(owner, {
+          title: 'Leefy — save track',
+          defaultPath: path.join(app.getPath('downloads'), name),
+          filters,
+        })
+        if (result.canceled || !result.filePath) return { ok: false, canceled: true }
+        await fs.promises.writeFile(result.filePath, data)
+        return { ok: true, path: result.filePath, mime }
+      } catch (error) {
+        return { ok: false, error: error && error.message ? error.message : String(error) }
+      }
+    })
+
     ipcMain.handle('leefy:yt', async (_event, command, payload) => {
     if (command === 'open') { openYouTube(String(payload && payload.videoId ? payload.videoId : ''), Number(payload && payload.volume)); return { ok: true } }
     return youtubeCommand(String(command), payload)
@@ -1126,6 +1159,13 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
    if (!trayWindow || trayWindow.isDestroyed() || event.sender !== trayWindow.webContents) return
    if (!['toggle', 'next', 'prev', 'open', 'close', 'quit'].includes(command)) return
    sendTrayCommand(command)
+ })
+
+ ipcMain.handle('leefy:fullscreen', (event, on) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed()) return { ok: false, active: false }
+  win.setFullScreen(Boolean(on))
+  return { ok: true, active: win.isFullScreen() }
  })
 
  ipcMain.handle('leefy:open-external', async (_event, rawUrl) => {

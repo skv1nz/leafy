@@ -6,7 +6,8 @@ import { formatCount, formatTime } from '../lib/format'
 import { Cover } from './Cover'
 import { LikeButton } from './LikeButton'
 import { PlaylistMenu } from './PlaylistMenu'
-import { IconClose, IconPlay } from './Icons'
+import { IconClose, IconDownload, IconPlay } from './Icons'
+import { openDownload } from '../lib/downloadBus'
 import { FeaturedCredit } from './FeaturedCredit'
 import { primaryArtist } from '../lib/credits'
 
@@ -97,6 +98,17 @@ export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre 
       </div>
 
       <div className="row__actions">
+        <button
+          className="iconbtn"
+          title={t('download.title')}
+          aria-label={t('download.title')}
+          onClick={(event) => {
+            event.stopPropagation()
+            openDownload(track)
+          }}
+        >
+          <IconDownload size={16} />
+        </button>
         <PlaylistMenu tracks={[track]} />
         {onRemove && (
           <button

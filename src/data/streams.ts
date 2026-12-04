@@ -4,6 +4,7 @@ import { latinKey, normalizeTitle } from './artistCatalog'
 import { findSoundcloudFullTrack, getSoundcloudClientId, resolveSoundcloudStream, type SoundcloudStream } from '../sources/soundcloud'
 import { searchSources } from '../sources'
 import { youtubeSource } from '../sources/youtube'
+import { getCachedUrl } from '../audio/offline'
 
 export type StreamCredentials = { spotify: string; soundcloud: string; yandex: string }
 
@@ -57,6 +58,12 @@ export async function* playableVariants(
  // A platform page is a useful last resort when every stream refuses. It is replaced by a
  // full-length SoundCloud or YouTube link below when one is found.
  if (track.externalUrl) outcome.external = track
+ // Cached original bytes win over every network request: instant start and offline playback.
+ const cached = await getCachedUrl(track.id).catch(() => undefined)
+ if (cached) {
+ yield { ...track, previewUrl: cached, hls: false }
+ return
+ }
  // Leefy Lab tracks are rendered by the synthesiser: there is no remote stream to find.
  if (track.source === 'leefy') {
  yield track
@@ -192,4 +199,12 @@ async function previewFromOtherPlatforms(track: Track, credentials: StreamCreden
   } catch {
     return undefined
   }
+}
+/** The first progressive (not HLS/YouTube) stream, for caching or saving a real file. */
+/** Best downloadable variant: a direct file wins, HLS is accepted and fetched segment by segment. */
+export async function resolveDownloadStream(track: Track, credentials: StreamCredentials): Promise<Track | undefined> {
+  for await (const candidate of playableVariants(track, credentials, { policy: { youtube: false, previews: true } })) {
+    if (candidate.previewUrl && candidate.source !== 'youtube') return candidate
+  }
+  return undefined
 }

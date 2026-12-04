@@ -2,6 +2,9 @@ import { Suspense, lazy, useEffect, useRef } from 'react'
 import { Background } from './components/Background'
 import { PlayerBar } from './components/PlayerBar'
 import { TrayBridge } from './components/TrayBridge'
+import { YouTubeNotice } from './components/YouTubeNotice'
+import { UpdateBanner } from './components/UpdateBanner'
+import { DownloadDialog } from './components/DownloadDialog'
 import { Rail } from './components/Rail'
 import { TopBar } from './components/TopBar'
 import { NowPlaying } from './components/NowPlaying'
@@ -11,6 +14,7 @@ import { LibraryView } from './views/LibraryView'
 import { SearchView } from './views/SearchView'
 // Secondary screens are split out: they never block first paint.
 const StatsView = lazy(() => import('./views/StatsView').then((module) => ({ default: module.StatsView })))
+const RecapView = lazy(() => import('./views/RecapView').then((module) => ({ default: module.RecapView })))
 const EqualizerView = lazy(() => import('./views/EqualizerView').then((module) => ({ default: module.EqualizerView })))
 const SettingsView = lazy(() => import('./views/SettingsView').then((module) => ({ default: module.SettingsView })))
 const PlaylistsView = lazy(() => import('./views/PlaylistsView').then((module) => ({ default: module.PlaylistsView })))
@@ -18,12 +22,14 @@ const PlaylistView = lazy(() => import('./views/PlaylistView').then((module) => 
 const ArtistsView = lazy(() => import('./views/ArtistsView').then((module) => ({ default: module.ArtistsView })))
 const ArtistView = lazy(() => import('./views/ArtistView').then((module) => ({ default: module.ArtistView })))
 const ReleasesView = lazy(() => import('./views/ReleasesView').then((module) => ({ default: module.ReleasesView })))
+const AccountView = lazy(() => import('./views/AccountView').then((module) => ({ default: module.AccountView })))
+const TransferView = lazy(() => import('./views/TransferView').then((module) => ({ default: module.TransferView })))
 import { useStore, type View } from './state/store'
 import { engine } from './audio/engine'
 import { paletteVars } from './lib/color'
 import { themeIsLight, themeVars } from './lib/theme'
 
-const WAYS: View[] = ['discover', 'search', 'library', 'playlists', 'artists', 'releases', 'stats', 'equalizer', 'settings']
+const WAYS: View[] = ['discover', 'search', 'library', 'playlists', 'artists', 'releases', 'stats', 'recap', 'equalizer', 'settings']
 
 export function App() {
   const {
@@ -136,6 +142,7 @@ export function App() {
         <Rail />
         <main className="stage">
           <TopBar />
+          <UpdateBanner />
           <div className="stage__scroll" key={`${view}:${playlistId ?? ''}:${artistName ?? ''}`}>
             <Suspense fallback={<div className="view" />}>
               {view === 'discover' && <DiscoverView />}
@@ -147,13 +154,18 @@ export function App() {
               {view === 'artist' && <ArtistView />}
               {view === 'releases' && <ReleasesView />}
               {view === 'stats' && <StatsView />}
+              {view === 'recap' && <RecapView />}
               {view === 'equalizer' && <EqualizerView />}
               {view === 'settings' && <SettingsView />}
+              {view === 'account' && <AccountView />}
+              {view === 'transfer' && <TransferView />}
             </Suspense>
           </div>
         </main>
         <NowPlaying />
         <PlayerBar />
+        <YouTubeNotice />
+        <DownloadDialog />
         <TrayBridge />
         <Shortcuts open={helpOpen} onClose={() => setHelpOpen(false)} />
       </div>

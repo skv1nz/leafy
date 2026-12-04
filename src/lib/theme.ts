@@ -1,5 +1,6 @@
 export type ThemePreset = 'auto' | 'leaf' | 'night' | 'ember' | 'mono' | 'custom'
 export type WeatherKind = 'off' | 'rain' | 'snow' | 'leaves'
+export type BackgroundMode = 'cover' | 'custom' | 'color' | 'gif'
 
 /**
  * Everything the look of the app exposes to its owner. Empty accent and background mean
@@ -12,6 +13,12 @@ export type Theme = {
   accent: string
   /** #rrggbb, or empty to keep the cover tint. */
   background: string
+  /** Cover-derived drifting colour or a background the listener chose. */
+  backgroundMode: BackgroundMode
+  /** Compressed data URL for a chosen photo; empty falls back to the chosen colour. */
+  backgroundImage: string
+  /** `stored` means a GIF is waiting in IndexedDB; the bytes never enter localStorage. */
+  backgroundGif: string
   liveBackground: boolean
   glow: boolean
   /** 0–1; 0 removes the film grain entirely. */
@@ -27,6 +34,9 @@ export const DEFAULT_THEME: Theme = {
   preset: 'auto',
   accent: '',
   background: '',
+  backgroundMode: 'cover',
+  backgroundImage: '',
+  backgroundGif: '',
   liveBackground: true,
   glow: true,
   grain: 0.09,
@@ -46,6 +56,8 @@ export const THEME_PRESETS: Record<Exclude<ThemePreset, 'custom'>, { accent: str
 const HEX = /^#[0-9a-f]{6}$/i
 const WEATHERS: WeatherKind[] = ['off', 'rain', 'snow', 'leaves']
 const PRESETS: ThemePreset[] = ['auto', 'leaf', 'night', 'ember', 'mono', 'custom']
+const BACKGROUND_MODES: BackgroundMode[] = ['cover', 'custom', 'color', 'gif']
+const IMAGE_DATA = /^data:image\/(?:jpeg|jpg|png|webp);base64,[a-z0-9+/=]+$/i
 
 function color(value: unknown, fallback: string): string {
   return typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : fallback
@@ -64,6 +76,9 @@ export function normalizeTheme(value: unknown): Theme {
     preset,
     accent: color(source.accent, fallback.accent),
     background: color(source.background, fallback.background),
+    backgroundMode: BACKGROUND_MODES.includes(source.backgroundMode as BackgroundMode) ? source.backgroundMode as BackgroundMode : 'cover',
+    backgroundImage: typeof source.backgroundImage === 'string' && source.backgroundImage.length < 4_000_000 && IMAGE_DATA.test(source.backgroundImage) ? source.backgroundImage : '',
+    backgroundGif: source.backgroundGif === 'stored' ? 'stored' : '',
     liveBackground: source.liveBackground !== false,
     glow: source.glow !== false,
     grain: unit(source.grain, DEFAULT_THEME.grain),

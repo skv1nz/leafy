@@ -10,7 +10,7 @@ import { LikeButton } from './LikeButton'
 import { FeaturedCredit } from './FeaturedCredit'
 import { primaryArtist } from '../lib/credits'
 import {
-  IconNext, IconPause, IconPlay, IconPrev, IconRepeat, IconShuffle, IconVolume, IconSliders,
+  IconNext, IconPause, IconPlay, IconPrev, IconRepeat, IconShuffle, IconSpark, IconVolume, IconSliders,
  IconMoon, IconKeyboard, IconClose, IconQueue, IconCheck, IconPlaylist,
 } from './Icons'
 
@@ -236,8 +236,8 @@ function SeekBar({ playing, total, onSeek, label, readPosition }: SeekBarProps) 
 
 export function PlayerBar() {
  const {
- current, currentId, playing, loading, playError, duration, volume, playbackRate, shuffle, repeat, locale,
- togglePlay, next, prev, seek, setVolume, setPlaybackRate, toggleShuffle, cycleRepeat,
+ current, currentId, playing, loading, playError, duration, volume, playbackRate, shuffle, smartShuffle, repeat, locale,
+ togglePlay, next, prev, seek, setVolume, setPlaybackRate, toggleShuffle, toggleSmartShuffle, cycleRepeat,
  setView, t, eq, sleep, setSleep, setHelpOpen, openArtist, youtubeVideo, removeFromQueue, clearQueue,
  queue, playOrder, playFromQueue, playQueue, createPlaylist, addTracksToPlaylist, openPlaylist,
  } = useStore()
@@ -341,6 +341,9 @@ const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.du
         <div className="transport">
           <button className={`iconbtn${shuffle ? ' is-on' : ''}`} onClick={toggleShuffle} aria-label={t('player.shuffle')} aria-pressed={shuffle}>
             <IconShuffle size={17} />
+          </button>
+          <button className={`iconbtn${smartShuffle ? ' is-on' : ''}`} onClick={toggleSmartShuffle} aria-label={t('player.smartShuffle')} aria-pressed={smartShuffle} title={t('player.smartShuffleHint')}>
+            <IconSpark size={17} />
           </button>
           <button className="iconbtn" onClick={prev} aria-label={t('player.prev')}><IconPrev size={18} /></button>
           <button className="playbtn" onClick={togglePlay} aria-label={playing ? t('player.pause') : t('player.play')}>
@@ -615,18 +618,28 @@ title={sleep.mode === 'timer' && sleep.minutes ? t('sleep.left', { n: sleep.minu
           <IconSliders size={18} />
           {eq.some((value) => Math.abs(value) > 0.4) && <i className="iconbtn__dot" />}
         </button>
-        <IconVolume size={17} />
-        <input
-          className="volume"
-          type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          style={{ ['--vol' as string]: `${Math.round(volume * 100)}%` }}
-          onChange={(event) => setVolume(Number(event.target.value))}
-          aria-label={t('player.volume')}
-        />
+        <div className="volume-control">
+          <IconVolume size={17} />
+          <input
+            className="volume"
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={volume}
+            style={{ ['--vol' as string]: `${Math.round(volume * 100)}%` }}
+            onChange={(event) => setVolume(Number(event.target.value))}
+            onWheel={(event) => {
+              event.preventDefault()
+              const next = Math.round((volume + (event.deltaY < 0 ? 0.02 : -0.02)) * 100) / 100
+              setVolume(Math.min(1, Math.max(0, next)))
+            }}
+            aria-label={t('player.volume')}
+            aria-valuetext={`${Math.round(volume * 100)}%`}
+            title={`${Math.round(volume * 100)}%`}
+          />
+          <span className="volume__value" aria-hidden="true">{Math.round(volume * 100)}</span>
+        </div>
         <FpsMeter hint={t('player.fpsHint')} />
       </div>
     </footer>

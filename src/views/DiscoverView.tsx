@@ -82,7 +82,7 @@ function loadWave(key: string, queries: string[], ids: SourceId[], credentials: 
 }
 
 export function DiscoverView() {
-  const { t, locale, playTrack, currentId, playing, liked, history, plays, knownTracks, setView, sourceStatus, credentials, searchSources: loadFrom } = useStore()
+  const { t, locale, playTrack, currentId, playing, liked, history, plays, listenSeconds, knownTracks, setView, sourceStatus, credentials, searchSources: loadFrom } = useStore()
   const [mood, setMood] = useState<MoodKey>('auto')
   const [mode, setMode] = useState<WaveMode>('mix')
   const [genreFilter, setGenreFilter] = useState<GenreKey | null>(null)
@@ -114,7 +114,7 @@ export function DiscoverView() {
   }, [focused])
 
   const historyIds = useMemo(() => history.map((track) => track.id), [history])
-  const taste = useMemo(() => buildTaste(knownTracks, liked, historyIds, plays), [knownTracks, liked, historyIds, plays])
+  const taste = useMemo(() => buildTaste(knownTracks, liked, historyIds, plays, listenSeconds), [knownTracks, liked, historyIds, plays, listenSeconds])
   const autoMood = useMemo(() => pickAutoMood(historyIds, knownTracks), [historyIds, knownTracks])
   const activeMood = mood === 'auto' ? autoMood : mood
   const enabled = useMemo<SourceId[]>(() => loadFrom.filter((id) => id === 'soundcloud' || id === 'youtube'), [loadFrom])

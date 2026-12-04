@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '../state/store'
 import { useMediaQuery } from '../lib/useMediaQuery'
@@ -12,6 +12,8 @@ import { SOURCE_META } from '../data/types'
 import { formatCount, formatTime } from '../lib/format'
 import { Cover } from './Cover'
 import { LikeButton } from './LikeButton'
+import { IconDownload } from './Icons'
+import { openDownload } from '../lib/downloadBus'
 import { FeaturedCredit } from './FeaturedCredit'
 import { primaryArtist } from '../lib/credits'
 import { Visualizer } from './Visualizer'
@@ -21,7 +23,16 @@ import {
 } from './Icons'
 import { useWindowFocus } from '../lib/useFocus'
 
-type LyricRowProps = { text: string; time: number; active: boolean; past: boolean; onSeek: (time: number) => void }
+type LyricRowProps = {
+  text: string
+  time: number
+  active: boolean
+  past: boolean
+  lineMs: number
+  elapsedMs: number
+  playing: boolean
+  onSeek: (time: number) => void
+}
 
 // Only the highlighted line matters here, so the panel re-renders when the line changes,
 // not fourteen times a second with the playback clock.
@@ -53,15 +64,22 @@ function useActiveLine(lines: LyricLine[], active: boolean, ticking: boolean, re
   return index
 }
 
-const LyricRow = memo(function LyricRow({ text, time, active, past, onSeek }: LyricRowProps) {
+const LyricRow = memo(function LyricRow({ text, time, active, past, lineMs, elapsedMs, playing, onSeek }: LyricRowProps) {
   return (
     <button
       type="button"
       className={`lyrics__line${active ? ' is-active' : ''}${past ? ' is-past' : ''}`}
       data-active={active}
+      data-playing={playing}
+      style={{
+        '--line-ms': `${lineMs}ms`,
+        // A negative delay starts the timing rule where the playhead already is, so a late tick
+        // does not make the line progress lag behind the voice.
+        '--line-delay': `${-Math.min(elapsedMs, lineMs)}ms`,
+      } as CSSProperties}
       onClick={() => onSeek(time)}
     >
-      {text}
+      <span className="lyrics__text" data-text={text}>{text}</span>
     </button>
   )
 })
@@ -71,6 +89,9 @@ type LyricsLinesProps = {
   activeIndex: number
   onSeek: (time: number) => void
   className?: string
+  /** Current playhead in seconds, when the caller has one. Used to sync the highlight. */
+  position?: number
+  playing?: boolean
 }
 
 /**
@@ -78,7 +99,7 @@ type LyricsLinesProps = {
  * offsetTop: .lyrics is not the offsetParent of a line, so offsetTop measured from the page and
  * every scrollTo landed at the very bottom — the text looked frozen while the song moved on.
  */
-function LyricsLines({ lines, activeIndex, onSeek, className = 'lyrics' }: LyricsLinesProps) {
+function LyricsLines({ lines, activeIndex, onSeek, className = 'lyrics', position, playing = true }: LyricsLinesProps) {
   const ref = useRef<HTMLDivElement | null>(null)
   // Someone who scrolls by hand wants to read that part; follow again after a few seconds.
   const holdUntil = useRef(0)
@@ -110,16 +131,26 @@ function LyricsLines({ lines, activeIndex, onSeek, className = 'lyrics' }: Lyric
 
   return (
     <div className={className} ref={ref} aria-live="off">
-      {lines.map((line, index) => (
-        <LyricRow
-          key={`${line.time}-${index}`}
-          text={line.text}
-          time={line.time}
-          active={index === activeIndex}
-          past={index < activeIndex}
-          onSeek={onSeek}
-        />
-      ))}
+      {lines.map((line, index) => {
+        const next = lines[index + 1]?.time ?? line.time + 8
+        const lineMs = Math.max(600, Math.min(20000, (next - line.time) * 1000))
+        const elapsedMs = index === activeIndex && position !== undefined
+          ? Math.max(0, (position - line.time) * 1000)
+          : 0
+        return (
+          <LyricRow
+            key={`${line.time}-${index}`}
+            text={line.text}
+            time={line.time}
+            active={index === activeIndex}
+            past={index < activeIndex}
+            lineMs={lineMs}
+            elapsedMs={elapsedMs}
+            playing={playing}
+            onSeek={onSeek}
+          />
+        )
+      })}
     </div>
   )
 }
@@ -140,7 +171,7 @@ type LyricsFullProps = {
 function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, onClose, closeLabel }: LyricsFullProps) {
   const {
     t, playing, loading, duration, togglePlay, next, prev, seek, volume, setVolume,
-    shuffle, toggleShuffle, repeat, cycleRepeat, locale,
+    shuffle, toggleShuffle, smartShuffle, toggleSmartShuffle, repeat, cycleRepeat, locale,
   } = useStore()
   const [position, setPosition] = useState(0)
   // Without a lyric line the side panel would be a tall empty column, so the artwork is allowed
@@ -163,7 +194,8 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
     <div className={`lyrics-full${hasText ? '' : ' lyrics-full--solo'}`} role="dialog" aria-modal="true" aria-label={`${track.title} — ${track.artist}`}>
       <div className="lyrics-full__glow" aria-hidden="true" />
       <button className="lyrics-full__close" onClick={onClose} aria-label={closeLabel} title={closeLabel}>
-        <IconClose size={20} />
+        <span>{closeLabel}</span>
+        <IconClose size={18} />
       </button>
       <div className="lyrics-full__art">
         <div className="lyrics-full__coverwrap">
@@ -191,6 +223,9 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
           <div className="lyrics-full__controls">
             <button className={`iconbtn${shuffle ? ' is-on' : ''}`} onClick={toggleShuffle} aria-label={t('player.shuffle')} aria-pressed={shuffle}>
               <IconShuffle size={20} />
+            </button>
+            <button className={`iconbtn${smartShuffle ? ' is-on' : ''}`} onClick={toggleSmartShuffle} aria-label={t('player.smartShuffle')} aria-pressed={smartShuffle} title={t('player.smartShuffleHint')}>
+              <IconSpark size={20} />
             </button>
             <button className="iconbtn" onClick={prev} aria-label={t('player.prev')}><IconPrev size={22} /></button>
             <button className="playbtn" onClick={togglePlay} aria-label={playing ? t('player.pause') : t('player.play')}>
@@ -232,7 +267,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
               {status === 'loading' ? t('now.lyricsLoading') : empty}
             </p>
           ) : (
-            <LyricsLines lines={lines} activeIndex={activeIndex} onSeek={onSeek} className="lyrics lyrics--full" />
+            <LyricsLines lines={lines} activeIndex={activeIndex} onSeek={onSeek} className="lyrics lyrics--full" position={position} playing={playing} />
           )}
         </div>
       )}
@@ -285,9 +320,15 @@ export function NowPlaying() {
 
   useEffect(() => {
     if (!full) return
+    // The in-app overlay is not the same thing as a borderless window: entering native full
+    // screen removes the Windows title bar, and the close button is the visible way back.
+    void window.leefy?.fullscreen?.(true)
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setFull(false) }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      void window.leefy?.fullscreen?.(false)
+    }
   }, [full])
 
   if (!current) {
@@ -360,6 +401,9 @@ export function NowPlaying() {
         </div>
         <div className="now__actions">
           <LikeButton trackId={current.id} track={current} size={19} />
+          <button className="iconbtn now__download" title={t('download.title')} aria-label={t('download.title')} onClick={() => openDownload(current)}>
+            <IconDownload size={18} />
+          </button>
           {current.externalUrl && (
             <a className="now__link" href={current.externalUrl} target="_blank" rel="noreferrer">
               {t('common.source')}
@@ -380,7 +424,7 @@ export function NowPlaying() {
           </p>
         </div>
       ) : (
-        <LyricsLines lines={lyrics} activeIndex={activeIndex} onSeek={handleSeek} />
+        <LyricsLines lines={lyrics} activeIndex={activeIndex} onSeek={handleSeek} playing={playing} />
       )}
 
       {lyrics.length > 0 && remote && current && remote.id === current.id && (
@@ -416,7 +460,7 @@ export function NowPlaying() {
           empty={current.source === 'leefy' ? t('now.instrumental') : t('now.noLyrics')}
           onSeek={handleSeek}
           onClose={() => setFull(false)}
-          closeLabel={t('now.close')}
+          closeLabel={t('now.exitFullscreen')}
         />
       )}
     </aside>

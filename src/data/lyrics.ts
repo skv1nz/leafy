@@ -94,10 +94,19 @@ export function lyricsFor(track: Track): LyricLine[] {
 
 export function activeLineIndex(lines: LyricLine[], position: number): number {
   if (lines.length === 0) return -1
+  // Binary search over the sorted timestamps: exact at any queue length and cheap enough to call
+  // several times a second even for a long spoken-word track.
+  let low = 0
+  let high = lines.length - 1
   let index = -1
-  for (let i = 0; i < lines.length; i += 1) {
-    if (lines[i].time <= position) index = i
-    else break
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    if (lines[mid].time <= position) {
+      index = mid
+      low = mid + 1
+    } else {
+      high = mid - 1
+    }
   }
   return index
 }

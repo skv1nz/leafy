@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { useStore, type View } from '../state/store'
+import { useAccount } from '../lib/account'
 import {
-  IconDiscover, IconLibrary, IconMic, IconPlaylist, IconSearch, IconSettings, IconSliders, IconSpark, IconStats,
+  IconDiscover, IconLibrary, IconMic, IconPlaylist, IconRecap, IconSearch, IconSettings, IconSliders, IconSpark, IconStats,
 } from './Icons'
 
 type Item = {
   id: View
   label: 'nav.discover' | 'nav.search' | 'nav.library' | 'nav.playlists' | 'nav.artists' | 'nav.drops'
-    | 'nav.stats' | 'nav.equalizer' | 'nav.settings'
+    | 'nav.stats' | 'nav.recap' | 'nav.equalizer' | 'nav.settings'
   Icon: typeof IconDiscover
 }
 
@@ -19,14 +20,17 @@ const ITEMS: Item[] = [
   { id: 'artists', label: 'nav.artists', Icon: IconMic },
   { id: 'releases', label: 'nav.drops', Icon: IconSpark },
   { id: 'stats', label: 'nav.stats', Icon: IconStats },
+  { id: 'recap', label: 'nav.recap', Icon: IconRecap },
   { id: 'equalizer', label: 'nav.equalizer', Icon: IconSliders },
   { id: 'settings', label: 'nav.settings', Icon: IconSettings },
 ]
 
 export function Rail() {
   const { view, setView, t, liked, followedArtists, playlists, railCollapsed, toggleRail } = useStore()
+  const { account, signedIn } = useAccount()
   // A detail page keeps its section lit, so the rail never looks like nothing is selected.
-  const active: View = view === 'playlist' ? 'playlists' : view === 'artist' ? 'artists' : view
+  const active: View = view === 'playlist' ? 'playlists' : view === 'artist' ? 'artists' : view === 'transfer' ? 'account' : view
+  const accountInitial = (account?.nickname.trim()[0] ?? '').toUpperCase()
   const navRef = useRef<HTMLUListElement>(null)
   // On a phone the rail is a scroll strip: the ninth item must not sit off-screen with no hint
   // that the strip scrolls. Centring the active item after each navigation keeps it reachable.
@@ -78,8 +82,21 @@ export function Rail() {
         </svg>
       </button>
       <div className="rail__foot">
-        <span className="rail__dot" />
-        <span>v{window.leefy?.version ?? '0.2.0'}</span>
+        <button
+          className={`rail__account${active === 'account' ? ' is-active' : ''}`}
+          onClick={() => setView('account')}
+          aria-current={active === 'account' ? 'page' : undefined}
+          title={signedIn && account ? account.nickname : t('account.signIn')}
+        >
+          <span className={`rail__avatar${account?.avatar ? ' has-image' : ''}`}>
+            {signedIn && account?.avatar ? <img src={account.avatar} alt="" /> : <b>{signedIn && account ? accountInitial : 'L'}</b>}
+          </span>
+          <span className="rail__accountText">
+            <b>{signedIn && account ? account.nickname : t('account.signIn')}</b>
+            <em>{signedIn ? t('account.openProfile') : t('account.localBadge')}</em>
+          </span>
+        </button>
+        <span className="rail__version">v{window.leefy?.version ?? '0.2.2'}</span>
       </div>
     </nav>
   )

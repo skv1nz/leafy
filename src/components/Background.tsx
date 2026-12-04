@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../audio/engine'
 import { useWindowFocus } from '../lib/useFocus'
 import type { Palette } from '../lib/color'
 import { rgbToHsl } from '../lib/color'
 import { DEFAULT_THEME, themeHue, type Theme, type WeatherKind } from '../lib/theme'
+import { loadBackgroundGif } from '../lib/backgroundStore'
 
 type Props = { palette: Palette | null; playing?: boolean; theme?: Theme }
 
@@ -88,7 +89,11 @@ export function Background({ palette, playing = false, theme = DEFAULT_THEME }: 
   const ref = useRef<HTMLDivElement | null>(null)
   const blobs = useRef<(HTMLSpanElement | null)[]>([])
   const focused = useWindowFocus()
-  const animate = playing && focused && theme.liveBackground
+  const mode = theme.backgroundMode
+  const custom = mode === 'custom'
+  const staticBackground = mode !== 'cover'
+  const animate = playing && focused && theme.liveBackground && !staticBackground
+  const [gifUrl, setGifUrl] = useState('')
 
  const hues = palette
  ? [
@@ -103,6 +108,24 @@ export function Background({ palette, playing = false, theme = DEFAULT_THEME }: 
  // A chosen accent recolours the two bright layers; the cover keeps the quiet ones, so a
  // custom theme reads as the same interface rather than a different app.
  const layers = customHue === null ? hues : [customHue, hues[1], customHue, hues[3]]
+
+  useEffect(() => {
+    if (mode !== 'gif' || theme.backgroundGif !== 'stored') {
+      setGifUrl('')
+      return
+    }
+    let alive = true
+    let url = ''
+    void loadBackgroundGif().then((blob) => {
+      if (!alive || !blob) return
+      url = URL.createObjectURL(blob)
+      setGifUrl(url)
+    }).catch(() => undefined)
+    return () => {
+      alive = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [mode, theme.backgroundGif])
 
  useEffect(() => {
  const node = ref.current
@@ -144,15 +167,22 @@ export function Background({ palette, playing = false, theme = DEFAULT_THEME }: 
         ref={ref}
         className="bg-blobs"
         data-active={animate ? 'true' : 'false'}
+        data-mode={mode}
         aria-hidden="true"
         style={{
-          '--bg-base': `hsl(${base.toFixed(1)} 32% 5%)`,
+          '--bg-base': mode !== 'cover' && theme.background ? theme.background : `hsl(${base.toFixed(1)} 32% 5%)`,
           '--bg-h1': hues[0].toFixed(1),
           '--bg-h2': hues[1].toFixed(1),
           '--bg-h3': hues[2].toFixed(1),
           '--bg-h4': hues[3].toFixed(1),
         } as React.CSSProperties}
       >
+        {custom && theme.backgroundImage && (
+          <span className="bg-photo" style={{ backgroundImage: `url("${theme.backgroundImage}")` }} />
+        )}
+        {mode === 'gif' && gifUrl && (
+          <span className="bg-photo bg-photo--gif" style={{ backgroundImage: `url("${gifUrl}")` }} />
+        )}
         <span ref={(el) => { blobs.current[0] = el }} className="bg-blob bg-blob--a" />
         <span ref={(el) => { blobs.current[1] = el }} className="bg-blob bg-blob--b" />
         <span ref={(el) => { blobs.current[2] = el }} className="bg-blob bg-blob--c" />
@@ -161,7 +191,7 @@ export function Background({ palette, playing = false, theme = DEFAULT_THEME }: 
       <div className="bg-vignette" aria-hidden="true" />
       <div className="bg-grain" aria-hidden="true" />
  {theme.weather !== 'off' && theme.weatherLevel > 0 && (
- <Weather kind={theme.weather} level={theme.weatherLevel} active={playing && focused} />
+ <Weather kind={theme.weather} level={theme.weatherLevel} active={focused} />
  )}
     </>
   )

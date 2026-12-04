@@ -25,6 +25,8 @@ export type UpdateStatus = {
  currentVersion?: string
  latestVersion?: string
  available?: boolean
+ /** Direct portable archive for this platform, when the release follows the usual name. */
+ downloadUrl?: string
  url?: string
  notes?: string
  publishedAt?: string
@@ -48,6 +50,10 @@ type DesktopBridge = {
   updateCheck?: (force?: boolean) => Promise<UpdateStatus>
   /** Open a verified GitHub page in the default browser. */
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>
+  /** Native borderless full screen, used by the player overlay. */
+  fullscreen?: (on: boolean) => Promise<{ ok?: boolean; active?: boolean }> 
+  /** Native save dialog; used by the download button so a real file lands on disk. */
+  saveFile?: (request: { name: string; mime: string; data: Uint8Array }) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
   onMediaKey?: (handler: (command: string) => void) => () => void
   /** Publish the playing track to the tray popup. */
   trayState?: (state: {

@@ -2,6 +2,8 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react'
 import { engine } from '../audio/engine'
+import { scheduleAutoCache } from '../audio/download'
+import { primeOfflineCache } from '../audio/offline'
 import { EQ_BANDS } from '../audio/eq'
 import { CATALOG, trackById as catalogTrack } from '../data/catalog'
 import { knownTracks as mergeTracks } from '../data/artists'
@@ -16,6 +18,7 @@ import { resetYtClock, setYtClock, ytClock, ytPosition } from '../lib/ytClock'
 import type { Palette } from '../lib/color'
 import { DEFAULT_THEME, normalizeTheme, type Theme } from '../lib/theme'
 import { translate, type Locale, type TranslationKey } from '../i18n'
+import type { ListenEvent } from '../lib/recap'
 
 type YouTubeState = {
   videoId?: string
@@ -60,8 +63,11 @@ export type View =
   | 'artist'
   | 'releases'
   | 'stats'
+  | 'recap'
   | 'equalizer'
   | 'settings'
+  | 'account'
+  | 'transfer'
 type NavEntry = { view: View; playlistId: string | null; artistName: string | null }
 export type RepeatMode = 'off' | 'all' | 'one'
 export type SourceStatus = 'idle' | 'checking' | 'ok' | 'fail'
@@ -95,14 +101,45 @@ function warmStream(track: Track, credentials: Credentials) {
   })().catch(() => undefined)
 }
 
-function buildOrder(list: Track[], current: Track, shuffle: boolean): Track[] {
- if (!shuffle) return list
+function buildOrder(list: Track[], current: Track, shuffle: boolean, smart = false): Track[] {
+ if (!shuffle && !smart) return list
  const rest = list.filter((item) => item.id !== current.id)
+ if (!smart) {
  for (let i = rest.length - 1; i > 0; i -= 1) {
  const j = Math.floor(Math.random() * (i + 1))
  ;[rest[i], rest[j]] = [rest[j], rest[i]]
  }
  return [current, ...rest]
+ }
+ // Smart shuffle keeps the current song and then picks by ear instead of by dice: it avoids the
+ // same artist twice in a row, spaces genres out and gives the original order a small nudge so a
+ // curated playlist still feels curated. The jitter keeps it different every time it is turned on.
+ const pool = [...rest]
+ const order: Track[] = [current]
+ const recentArtists = [current.artist.trim().toLowerCase()]
+ let lastGenre = current.genre
+ while (pool.length > 0) {
+ let best = 0
+ let bestScore = -Infinity
+ for (let i = 0; i < pool.length; i += 1) {
+ const track = pool[i]
+ const artist = track.artist.trim().toLowerCase()
+ let score = Math.random() * 5
+ if (artist === recentArtists[recentArtists.length - 1]) score -= 42
+ else if (recentArtists.slice(-2).includes(artist)) score -= 16
+ if (track.genre === lastGenre) score -= 7
+ else score += 3
+ // Tracks near the top of the list the listener chose keep a slight advantage.
+ score += (1 - i / pool.length) * 2.5
+ if (score > bestScore) { bestScore = score; best = i }
+ }
+ const [next] = pool.splice(best, 1)
+ order.push(next)
+ recentArtists.push(next.artist.trim().toLowerCase())
+ if (recentArtists.length > 3) recentArtists.shift()
+ lastGenre = next.genre
+ }
+ return order
 }
 
 function rememberPlay(state: Persisted, track: Track): Persisted {
@@ -111,6 +148,18 @@ function rememberPlay(state: Persisted, track: Track): Persisted {
  ...base,
  plays: { ...base.plays, [track.id]: (base.plays[track.id] ?? 0) + 1 },
  history: [track.id, ...base.history.filter((id) => id !== track.id)].slice(0, HISTORY_LIMIT),
+ }
+}
+
+/** Add a listen or refresh one that is still playing; ids make the refresh idempotent. */
+function rememberListen(state: Persisted, event: ListenEvent): Persisted {
+ const exists = state.listenEvents.some((item) => item.id === event.id)
+ const next = exists
+ ? state.listenEvents.map((item) => (item.id === event.id ? event : item))
+ : [...state.listenEvents, event]
+ return {
+ ...state,
+ listenEvents: next.length > LISTEN_EVENT_LIMIT ? next.slice(next.length - LISTEN_EVENT_LIMIT) : next,
  }
 }
 
@@ -126,6 +175,10 @@ type Persisted = {
   locale: Locale
   liked: string[]
   plays: Record<string, number>
+  /** Seconds actually spent playing, measured by the store — skipped tracks do not add minutes. */
+  listenSeconds: number
+  /** Local, timestamped listens that power the year recap. Never leaves this device. */
+  listenEvents: ListenEvent[]
  /** Recently played ids, newest first. Snapshots live in `tracks`, so history survives a restart. */
  history: string[]
   /** Snapshots of tracks that came from a source: the catalogue cannot restore them by id. */
@@ -141,6 +194,8 @@ type Persisted = {
  eq: number[]
   preamp: number
   shuffle: boolean
+  /** Spotify-style smart shuffle: artist spacing and genre variety, not a plain random walk. */
+  smartShuffle: boolean
   repeat: RepeatMode
   credentials: Credentials
 /** Seconds of overlap between two tracks; 0 turns the crossfade off. */
@@ -151,6 +206,10 @@ streamPolicy: StreamPolicy
  railCollapsed: boolean
  /** Discord Rich Presence with the current track; off means nothing leaves the machine. */
  discordRpc: boolean
+ /** Keep recently played full tracks on disk for instant replay and offline listening. */
+ cachePlayed: boolean
+ /** Automatic cache budget in megabytes; explicit downloads are never pruned. */
+ cacheLimitMb: number
  /** Look and feel chosen by the listener; empty colours keep the cover palette. */
  theme: Theme
 }
@@ -159,6 +218,8 @@ const DEFAULTS: Persisted = {
   locale: 'ru',
   liked: [],
   plays: {},
+  listenSeconds: 0,
+  listenEvents: [],
  history: [],
   tracks: {},
   playlists: [],
@@ -169,12 +230,15 @@ const DEFAULTS: Persisted = {
  eq: EQ_BANDS.map(() => 0),
   preamp: 0,
   shuffle: false,
+  smartShuffle: false,
   repeat: 'all',
   credentials: { spotify: '', soundcloud: '', yandex: '' },
 crossfade: 2,
 streamPolicy: { youtube: true, previews: true },
  railCollapsed: false,
  discordRpc: true,
+ cachePlayed: true,
+ cacheLimitMb: 1024,
  theme: DEFAULT_THEME,
 }
 
@@ -182,6 +246,8 @@ streamPolicy: { youtube: true, previews: true },
 // iTunes, SoundCloud or YouTube would vanish on the next launch, and with it the whole "My tracks" list.
 const TRACK_MEMORY_LIMIT = 240
 const HISTORY_LIMIT = 60
+/** About a year of heavy listening; keeps localStorage comfortably small. */
+const LISTEN_EVENT_LIMIT = 8000
 
 // The old shipped catalogue was demo content, and its rows live on in saves as snapshots with
 // an `lf-` id. They are not songs: they have no stream and no owner, so they are dropped here
@@ -200,9 +266,12 @@ function withTrack(state: Persisted, track: Track): Persisted {
     // scrolling history.
     const followed = new Set(state.artists.map((name) => name.trim().toLowerCase()))
     const keep = new Set([
+      // The track being written must survive its own insertion; otherwise a full memory trims
+      // the new snapshot before the caller can reference it from likes or a playlist.
+      track.id,
       ...state.liked,
       ...Object.keys(state.plays),
- ...state.history,
+      ...state.history,
       ...state.playlists.flatMap((playlist) => playlist.trackIds),
       ...Object.values(tracks)
         .filter((track) => followed.has(track.artist.trim().toLowerCase()))
@@ -237,6 +306,47 @@ function loadPersisted(): Persisted {
     // draw it again. Keeping the id would only inflate the counter on the rail.
     const shownLiked = liked.filter((id) => Boolean(tracks[id]))
  const shownPlays = Object.fromEntries(Object.entries(plays).filter(([id, count]) => Number(count) > 0 && Boolean(tracks[id]) && !isLegacyDemo(tracks[id])))
+    // Older builds counted a play the moment a track started and then added its full duration, so
+    // skipping ten songs looked like an hour of listening. Rebuild those saves at a conservative
+    // 30 seconds per play; from now on the store measures real playback seconds instead.
+    const storedSeconds = Number(parsed.listenSeconds)
+    const listenSeconds = Number.isFinite(storedSeconds) && storedSeconds >= 0
+      ? Math.round(storedSeconds)
+      : Object.values(shownPlays).reduce((sum, count) => sum + Number(count) * 30, 0)
+    // Timed listens start with this build. Older saves only had a plays counter, so seed one
+    // aggregate row per track to keep its totals, then exclude those rows from clock charts.
+    let listenEvents: ListenEvent[] = (Array.isArray(parsed.listenEvents) ? parsed.listenEvents : [])
+      .filter((event): event is ListenEvent => Boolean(
+        event && typeof event.id === 'string' && typeof event.trackId === 'string'
+        && Number.isFinite(event.at) && Number.isFinite(event.seconds),
+      ))
+      .map((event) => ({
+        id: event.id,
+        trackId: event.trackId,
+        at: Number(event.at),
+        seconds: Math.max(0, Math.round(Number(event.seconds))),
+        count: Math.max(1, Math.round(Number(event.count) || 1)),
+        legacy: Boolean(event.legacy),
+      }))
+    if (listenEvents.length === 0 && Object.keys(shownPlays).length > 0) {
+      const totalCount = Object.values(shownPlays).reduce((sum, count) => sum + Math.max(1, Number(count) || 1), 0)
+      const seededSeconds = listenSeconds > 0 ? listenSeconds : totalCount * 30
+      const seedAt = new Date(new Date().getFullYear(), 0, 1, 12).getTime()
+      listenEvents = Object.entries(shownPlays).map(([id, count]) => {
+        const numeric = Math.max(1, Number(count) || 1)
+        return {
+          id: `legacy:${id}`,
+          trackId: id,
+          at: seedAt,
+          seconds: Math.round((seededSeconds * numeric) / totalCount),
+          count: numeric,
+          legacy: true,
+        }
+      })
+    }
+    listenEvents = listenEvents
+      .sort((a, b) => a.at - b.at)
+      .slice(-LISTEN_EVENT_LIMIT)
     const playlists = (Array.isArray(parsed.playlists) ? parsed.playlists : [])
       .filter((item): item is Playlist => Boolean(item && typeof item.id === 'string' && typeof item.name === 'string'))
       .map((item) => ({
@@ -252,6 +362,8 @@ function loadPersisted(): Persisted {
       ...parsed,
       liked: shownLiked,
       plays: shownPlays,
+      listenSeconds,
+      listenEvents,
  history: history.filter((id) => Boolean(tracks[id]) && !isLegacyDemo(tracks[id])).slice(0, HISTORY_LIMIT),
       tracks,
       playlists,
@@ -265,9 +377,12 @@ function loadPersisted(): Persisted {
  previews: parsed.streamPolicy?.previews !== false,
  },
  railCollapsed: Boolean(parsed.railCollapsed),
+ smartShuffle: Boolean(parsed.smartShuffle) && Boolean(parsed.shuffle),
  // Presence is on by default: it is the point of the integration, and the pipe stays
  // closed until Discord itself is running.
  discordRpc: parsed.discordRpc !== false,
+ cachePlayed: parsed.cachePlayed !== false,
+ cacheLimitMb: Number.isFinite(parsed.cacheLimitMb) ? Math.min(8192, Math.max(256, Math.round(Number(parsed.cacheLimitMb)))) : DEFAULTS.cacheLimitMb,
  theme: normalizeTheme(parsed.theme),
     }
   } catch {
@@ -327,6 +442,9 @@ type StoreValue = {
   loading: boolean
   /** Set when a track could not be streamed at all; the player bar shows a short note. */
   playError: string | null
+  listenSeconds: number
+  /** Qualified listens with timestamps; the year recap reads this. */
+  listenEvents: ListenEvent[]
   duration: number
   palette: Palette | null
   volume: number
@@ -334,6 +452,7 @@ type StoreValue = {
  eq: number[]
   preamp: number
   shuffle: boolean
+  smartShuffle: boolean
   repeat: RepeatMode
   queue: Track[]
  /** The order next/previous actually walk, already shuffled when shuffle is on. */
@@ -364,6 +483,7 @@ type StoreValue = {
   setEq: (values: number[]) => void
   setPreamp: (value: number) => void
   toggleShuffle: () => void
+  toggleSmartShuffle: () => void
   cycleRepeat: () => void
   resetData: () => void
   youtubeVideo: string | null
@@ -380,6 +500,10 @@ type StoreValue = {
  toggleRail: () => void
  discordRpc: boolean
  setDiscordRpc: (on: boolean) => void
+ cachePlayed: boolean
+ setCachePlayed: (on: boolean) => void
+ cacheLimitMb: number
+ setCacheLimitMb: (value: number) => void
  theme: Theme
  setTheme: (next: Partial<Theme>) => void
   helpOpen: boolean
@@ -447,6 +571,12 @@ persistedRef.current = persisted
   })
 
   const currentRef = useRef<Track | null>(null)
+  const playQualifiedRef = useRef<string | null>(null)
+  const listenSecondsRef = useRef(persisted.listenSeconds)
+  // One open listen session per started track. It is refreshed into listenEvents every ten
+  // seconds, so closing the app mid-song still keeps the minutes it actually heard.
+  const listenSessionRef = useRef<{ id: string; trackId: string; at: number; seconds: number; logged: boolean } | null>(null)
+  const listenSeqRef = useRef(0)
   const youtubeRef = useRef<string | null>(null)
   const durationRef = useRef(0)
   const volumeRef = useRef(persisted.volume)
@@ -460,6 +590,7 @@ persistedRef.current = persisted
   const credentialsRef = useRef(persisted.credentials)
   credentialsRef.current = persisted.credentials
   const shuffleRef = useRef(persisted.shuffle)
+  const smartShuffleRef = useRef(persisted.smartShuffle)
   const repeatRef = useRef<RepeatMode>(persisted.repeat)
 
   viewRef.current = view
@@ -469,6 +600,7 @@ persistedRef.current = persisted
   volumeRef.current = persisted.volume
  playbackRateRef.current = persisted.playbackRate
  shuffleRef.current = persisted.shuffle
+  smartShuffleRef.current = persisted.smartShuffle
   repeatRef.current = persisted.repeat
 
   useEffect(() => {
@@ -502,6 +634,11 @@ useEffect(() => {
 }, [])
 
   useEffect(() => {
+    // Load the offline index once at startup; playback checks it before touching the network.
+    void primeOfflineCache()
+  }, [])
+
+  useEffect(() => {
     engine.setVolume(persisted.volume)
     engine.setBands(persisted.eq)
     engine.setPreamp(persisted.preamp)
@@ -529,19 +666,43 @@ useEffect(() => {
  policyRef.current = persisted.streamPolicy
  sleepModeRef.current = sleepMode
  playingRef.current = playing
+  const flushListenSession = useCallback(() => {
+    const session = listenSessionRef.current
+    if (session?.logged) {
+      setPersisted((prev) => rememberListen(prev, {
+        id: session.id,
+        trackId: session.trackId,
+        at: session.at,
+        seconds: session.seconds,
+        count: 1,
+      }))
+    }
+    listenSessionRef.current = null
+  }, [])
+
   const playAt = useCallback(async (track: Track, list?: Track[], shuffle = true) => {
+    flushListenSession()
     const request = ++playRequestRef.current
+    playQualifiedRef.current = null
+    listenSessionRef.current = {
+      id: `${track.id}:${Date.now().toString(36)}:${++listenSeqRef.current}`,
+      trackId: track.id,
+      at: Date.now(),
+      seconds: 0,
+      logged: false,
+    }
  transitionRef.current = true
     if (list) {
       const ordered = list.some((item) => item.id === track.id) ? list : [track, ...list]
       queueRef.current = ordered
       setQueue(ordered)
- const order = shuffle ? buildOrder(ordered, track, true) : ordered
+      const smart = smartShuffleRef.current
+      const order = shuffle || smart ? buildOrder(ordered, track, true, smart) : ordered
  orderRef.current = order
  setPlayOrder(order)
     }
  else if (!orderRef.current.some((item) => item.id === track.id)) {
- const fallback = buildOrder(queueRef.current, track, shuffleRef.current)
+ const fallback = buildOrder(queueRef.current, track, shuffleRef.current, smartShuffleRef.current)
  orderRef.current = fallback
  setPlayOrder(fallback)
  }
@@ -619,7 +780,6 @@ useEffect(() => {
           setPlaying(true)
           setPlayError(null)
           failedRef.current = null
-          setPersisted((prev) => rememberPlay(prev, track))
           break
         }
         try {
@@ -641,7 +801,10 @@ useEffect(() => {
           setPlaying(true)
           setPlayError(null)
           failedRef.current = null
-          setPersisted((prev) => rememberPlay(prev, track))
+          const cache = persistedRef.current
+          if (cache.cachePlayed && candidate.source !== 'leefy' && candidate.previewUrl) {
+            scheduleAutoCache(track, candidate.previewUrl, cache.cacheLimitMb * 1024 * 1024, candidate.hls)
+          }
           break
         } catch (error) {
           lastError = error
@@ -971,7 +1134,6 @@ useEffect(() => {
  return
  }
  if (youtubeRef.current) {
- if (!playing) setPersisted((prev) => rememberPlay(prev, track))
       setPlaying((prev) => {
         void window.leefy?.yt?.(prev ? 'pause' : 'play')
         return !prev
@@ -989,11 +1151,76 @@ useEffect(() => {
       void engine.resume(track)
  .then(() => {
  setPlaying(true)
- setPersisted((prev) => rememberPlay(prev, track))
  })
         .catch(() => { setPlaying(false); setPlayError(track.id) })
     }
 }, [playAt, playing])
+
+  // One count per second of real playback. A play is recorded only once the song has actually been
+  // heard for a while (30 s, or half of a short track), so skipping through a queue no longer turns
+  // into hours of "listening time". Time is flushed in batches to keep localStorage writes cheap.
+  useEffect(() => {
+    if (!playing) return
+    let unsaved = 0
+    const timer = window.setInterval(() => {
+      listenSecondsRef.current += 1
+      unsaved += 1
+      const track = currentRef.current
+      const session = listenSessionRef.current
+      if (track && session && session.trackId === track.id) session.seconds += 1
+      if (track && playQualifiedRef.current !== track.id) {
+        const total = durationRef.current || track.duration || 0
+        const threshold = Math.min(30, Math.max(8, total * 0.5))
+        let position = 0
+        try { position = youtubeRef.current ? ytPosition() : engine.position() } catch { position = 0 }
+        if (position >= threshold) {
+          playQualifiedRef.current = track.id
+          if (session && session.trackId === track.id && !session.logged) {
+            session.logged = true
+            const event: ListenEvent = {
+              id: session.id,
+              trackId: track.id,
+              at: session.at,
+              seconds: session.seconds,
+              count: 1,
+            }
+            setPersisted((prev) => rememberListen(rememberPlay(prev, track), event))
+          } else {
+            setPersisted((prev) => rememberPlay(prev, track))
+          }
+        }
+      }
+      if (unsaved >= 10) {
+        unsaved = 0
+        setPersisted((prev) => {
+          const next = { ...prev, listenSeconds: listenSecondsRef.current }
+          if (!session?.logged) return next
+          return rememberListen(next, {
+            id: session.id,
+            trackId: session.trackId,
+            at: session.at,
+            seconds: session.seconds,
+            count: 1,
+          })
+        })
+      }
+    }, 1000)
+    return () => {
+      window.clearInterval(timer)
+      setPersisted((prev) => {
+        const next = { ...prev, listenSeconds: listenSecondsRef.current }
+        const session = listenSessionRef.current
+        if (!session?.logged) return next
+        return rememberListen(next, {
+          id: session.id,
+          trackId: session.trackId,
+          at: session.at,
+          seconds: session.seconds,
+          count: 1,
+        })
+      })
+    }
+  }, [playing])
 
   const seek = useCallback((seconds: number) => {
     const track = currentRef.current
@@ -1236,16 +1463,18 @@ const value: StoreValue = {
       }
     }),
     addTracksToPlaylist: (id, tracks) => setPersisted((prev) => {
-      const base = tracks.reduce(withTrack, prev)
-      return {
-        ...base,
-        playlists: base.playlists.map((item) => {
+      // Reserve every incoming id before the track map is trimmed: withTrack keeps ids that are
+      // already in a playlist, and a bulk import adds all of them at once.
+      const reserved: Persisted = {
+        ...prev,
+        playlists: prev.playlists.map((item) => {
           if (item.id !== id) return item
           const ids = new Set(item.trackIds)
           for (const track of tracks) ids.add(track.id)
           return { ...item, trackIds: [...ids] }
         }),
       }
+      return tracks.reduce(withTrack, reserved)
     }),
  openPlaylist: (id) => {
  playlistIdRef.current = id
@@ -1295,6 +1524,8 @@ const value: StoreValue = {
     artistFailed,
     loadArtistCatalog: requestArtist,
     plays: persisted.plays,
+    listenSeconds: persisted.listenSeconds,
+    listenEvents: persisted.listenEvents,
  history: historyTracks,
  clearHistory: () => setPersisted((prev) => ({ ...prev, history: [] })),
     current,
@@ -1309,6 +1540,7 @@ const value: StoreValue = {
  eq: persisted.eq,
     preamp: persisted.preamp,
     shuffle: persisted.shuffle,
+    smartShuffle: persisted.smartShuffle,
     repeat: persisted.repeat,
  searchSources: persisted.searchSources,
  setSearchSources: (ids) => setPersisted((prev) => ({ ...prev, searchSources: ids.slice(0, 4) })),
@@ -1352,11 +1584,25 @@ const value: StoreValue = {
     setPreamp: (preamp) => setPersisted((prev) => ({ ...prev, preamp })),
  toggleShuffle: () => {
  const next = !shuffleRef.current
+ const smart = next ? smartShuffleRef.current : false
  shuffleRef.current = next
- setPersisted((prev) => ({ ...prev, shuffle: next }))
+ smartShuffleRef.current = smart
+ setPersisted((prev) => ({ ...prev, shuffle: next, smartShuffle: smart }))
  const track = currentRef.current
  if (track) {
- const order = buildOrder(queueRef.current, track, next)
+ const order = buildOrder(queueRef.current, track, next, smart)
+ orderRef.current = order
+ setPlayOrder(order)
+ }
+ },
+ toggleSmartShuffle: () => {
+ const next = !smartShuffleRef.current
+ smartShuffleRef.current = next
+ if (next) shuffleRef.current = true
+ setPersisted((prev) => ({ ...prev, smartShuffle: next, shuffle: next ? true : prev.shuffle }))
+ const track = currentRef.current
+ if (track) {
+ const order = buildOrder(queueRef.current, track, true, next)
  orderRef.current = order
  setPlayOrder(order)
  }
@@ -1369,6 +1615,8 @@ const value: StoreValue = {
       localStorage.removeItem(STORAGE_KEY)
  clearSearchSnapshot()
  setQuery('')
+      listenSecondsRef.current = 0
+      listenSessionRef.current = null
       setPersisted(DEFAULTS)
       engine.stop()
       youtubeRef.current = null
@@ -1405,6 +1653,10 @@ const value: StoreValue = {
  toggleRail: () => setPersisted((prev) => ({ ...prev, railCollapsed: !prev.railCollapsed })),
  discordRpc: persisted.discordRpc,
  setDiscordRpc: (on) => setPersisted((prev) => ({ ...prev, discordRpc: on })),
+ cachePlayed: persisted.cachePlayed,
+ setCachePlayed: (on) => setPersisted((prev) => ({ ...prev, cachePlayed: on })),
+ cacheLimitMb: persisted.cacheLimitMb,
+ setCacheLimitMb: (value) => setPersisted((prev) => ({ ...prev, cacheLimitMb: Math.min(8192, Math.max(256, Math.round(value))) })),
  theme: persisted.theme,
  setTheme: (next) => setPersisted((prev) => ({ ...prev, theme: normalizeTheme({ ...prev.theme, ...next }) })),
     prewarm: (track) => warmStream(track, credentialsRef.current),

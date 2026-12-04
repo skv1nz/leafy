@@ -96,7 +96,7 @@ function ranked(map: Map<string, number>, limit: number): Affinity[] {
 }
 
 /** Genres, artists and listening time the listener actually returns to. */
-export function buildTaste(known: Track[], liked: string[], history: string[], plays: Record<string, number>): Taste {
+export function buildTaste(known: Track[], liked: string[], history: string[], plays: Record<string, number>, listenSeconds?: number): Taste {
   const byId = new Map(known.map((track) => [track.id, track]))
   const weights: Weights = { genre: new Map(), artist: new Map() }
 
@@ -120,12 +120,13 @@ export function buildTaste(known: Track[], liked: string[], history: string[], p
     bump(weights.artist, (track.mainArtist ?? track.artist).toLowerCase(), 1.8)
   }
   let total = 0
-  let minutes = 0
+  let minutes = (listenSeconds ?? 0) / 60
   for (const [id, count] of Object.entries(plays)) {
     const track = byId.get(id)
     if (!track) continue
     total += count
-    minutes += (count * track.duration) / 60
+    // Duration only as a fallback for callers that do not measure listening time.
+    if (listenSeconds === undefined) minutes += (count * track.duration) / 60
     // The tenth replay says less about taste than the first ten different tracks.
     const amount = Math.min(8, Math.log2(count + 1) * 2)
     bump(weights.genre, track.genre, amount)

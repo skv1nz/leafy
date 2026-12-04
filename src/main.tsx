@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/fraunces'
 import '@fontsource-variable/instrument-sans'
 import './styles.css'
+import './account.css'
+import './download.css'
 import { App } from './App'
 import { StoreProvider } from './state/store'
 

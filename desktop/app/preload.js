@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('leefy', {
   discord: (payload) => ipcRenderer.invoke('leefy:discord', payload),
   updateCheck: (force) => ipcRenderer.invoke('leefy:update-check', Boolean(force)),
   openExternal: (url) => ipcRenderer.invoke('leefy:open-external', url),
+  fullscreen: (on) => ipcRenderer.invoke('leefy:fullscreen', Boolean(on)),
+  saveFile: (payload) => ipcRenderer.invoke('leefy:save-file', payload),
   onMediaKey: (handler) => {
     const listener = (_event, command) => handler(command)
     ipcRenderer.on('leefy:media-key', listener)
