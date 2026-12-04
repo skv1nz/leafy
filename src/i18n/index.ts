@@ -2,7 +2,7 @@ export type Locale = 'ru' | 'en'
 
 const ru = {
   'app.tagline': 'музыка, которая растёт вместе с тобой',
-  'nav.discover': 'Древо',
+  'nav.discover': 'Древо музыки',
   'nav.search': 'Поиск',
   'nav.library': 'Мои треки',
   'nav.stats': 'Статистика',
@@ -58,7 +58,7 @@ const ru = {
   'discover.chips': 'Настроение',
   'discover.playAll': 'Слушать всё',
 'discover.waveTitle': 'Древо музыки',
-'discover.playWave': 'Слушать древо',
+'discover.playWave': 'Слушать волну',
 'discover.why': 'Почему это здесь',
 'discover.loading': 'Ращу новые ветви…',
 'discover.loadingTitle': 'Ращу древо',
@@ -399,7 +399,7 @@ const ru = {
 
 const en: Record<keyof typeof ru, string> = {
   'app.tagline': 'music that grows with you',
-  'nav.discover': 'Tree',
+  'nav.discover': 'Music tree',
   'nav.search': 'Search',
   'nav.library': 'My tracks',
   'nav.stats': 'Stats',
@@ -455,7 +455,7 @@ const en: Record<keyof typeof ru, string> = {
   'discover.chips': 'Mood',
   'discover.playAll': 'Play all',
 'discover.waveTitle': 'Music Tree',
-'discover.playWave': 'Play the tree',
+'discover.playWave': 'Play the wave',
 'discover.why': 'Why this is here',
 'discover.loading': 'Growing new branches…',
 'discover.loadingTitle': 'Growing the tree',

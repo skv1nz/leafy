@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, protocol, net, ipcMain, globalShortcut, screen } = require('electron')
+const { app, BrowserWindow, Menu, shell, protocol, net, ipcMain, globalShortcut, screen, Tray, nativeImage } = require('electron')
 const nodeNet = require('node:net')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -18,6 +18,8 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 const ROOT = path.join(__dirname, 'web')
 const ICON = path.join(__dirname, 'icon.png')
 const PRELOAD = path.join(__dirname, 'preload.js')
+const TRAY_HTML = path.join(__dirname, 'tray.html')
+const TRAY_PRELOAD = path.join(__dirname, 'tray-preload.js')
 
 const ALLOWED_HOSTS = [
   'api.spotify.com', 'open.spotify.com', 'accounts.spotify.com', 'api-partner.spotify.com',
@@ -272,6 +274,11 @@ server.once('error', () => resolve(0))
 }
 let ytWindow = null
 let ytHost = null
+let mainWindow = null
+let trayWindow = null
+let tray = null
+let trayState = null
+let quitting = false
 let ytVideoId = ''
 // YouTube starts its own page at full volume. The app tells us the listener's volume before the
 // page is allowed to unmute, so the first audible moment is already at the right level instead
@@ -756,6 +763,189 @@ async function checkForUpdates(force = false) {
   }
 }
 
+// The tray is a tiny always-ready companion, not a second app: the audio engine stays in the
+// main renderer, and every button here travels through IPC to the same store actions. That keeps
+// one queue, one scrobble and one Discord presence no matter which window is in front.
+function trayTrackLabel() {
+  if (!trayState || !trayState.title) return 'Leefy'
+  const by = trayState.artist ? ' — ' + trayState.artist : ''
+  return 'Leefy' + by + ': ' + trayState.title
+}
+
+function sendTrayCommand(command) {
+  if (command === 'open') {
+    hideTrayWindow()
+    showMainWindow()
+    return
+  }
+  if (command === 'close') {
+    hideTrayWindow()
+    return
+  }
+  if (command === 'quit') {
+    quitting = true
+    app.quit()
+    return
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('leefy:tray-command', command)
+}
+
+function trayMenu() {
+  const playing = Boolean(trayState && trayState.playing)
+  return Menu.buildFromTemplate([
+    { label: 'Открыть Leefy', click: () => sendTrayCommand('open') },
+    { type: 'separator' },
+    { label: playing ? 'Пауза' : 'Играть', click: () => sendTrayCommand('toggle') },
+    { label: 'Следующий трек', click: () => sendTrayCommand('next') },
+    { label: 'Предыдущий трек', click: () => sendTrayCommand('prev') },
+    { type: 'separator' },
+    { label: 'Выход', click: () => sendTrayCommand('quit') },
+  ])
+}
+
+function refreshTray() {
+  if (!tray) return
+  tray.setToolTip(trayTrackLabel())
+  tray.setContextMenu(trayMenu())
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function hideTrayWindow() {
+  if (trayWindow && !trayWindow.isDestroyed() && trayWindow.isVisible()) trayWindow.hide()
+}
+
+function positionTrayWindow() {
+  if (!tray || !trayWindow || trayWindow.isDestroyed()) return
+  const anchor = tray.getBounds()
+  const size = trayWindow.getBounds()
+  const display = screen.getDisplayNearestPoint({
+    x: Math.round(anchor.x + anchor.width / 2),
+    y: Math.round(anchor.y + anchor.height / 2),
+  })
+  const area = display.workArea
+  let x = Math.round(anchor.x + anchor.width / 2 - size.width / 2)
+  let y = Math.round(anchor.y - size.height - 8)
+  if (anchor.y >= area.y + area.height - anchor.height - 4) {
+    // Bottom taskbar: the panel grows upward from the icon.
+    y = anchor.y - size.height - 8
+  } else if (anchor.y <= area.y + 4) {
+    // Top taskbar: grow downward.
+    y = anchor.y + anchor.height + 8
+  } else if (anchor.x < area.x + area.width / 2) {
+    // Vertical taskbar on the left.
+    x = anchor.x + anchor.width + 8
+    y = Math.round(anchor.y + anchor.height / 2 - size.height / 2)
+  } else {
+    x = anchor.x - size.width - 8
+    y = Math.round(anchor.y + anchor.height / 2 - size.height / 2)
+  }
+  x = Math.min(Math.max(x, area.x + 8), area.x + area.width - size.width - 8)
+  y = Math.min(Math.max(y, area.y + 8), area.y + area.height - size.height - 8)
+  trayWindow.setPosition(x, y, false)
+}
+
+function createTrayWindow() {
+  if (trayWindow && !trayWindow.isDestroyed()) return trayWindow
+  trayWindow = new BrowserWindow({
+    width: 368,
+    height: 486,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
+    title: 'Leefy',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: TRAY_PRELOAD,
+      backgroundThrottling: false,
+      spellcheck: false,
+    },
+  })
+  trayWindow.setAlwaysOnTop(true, 'pop-up-menu')
+  trayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  trayWindow.loadFile(TRAY_HTML)
+  trayWindow.on('blur', () => {
+    if (!trayWindow || trayWindow.isDestroyed()) return
+    if (!trayWindow.webContents.isDevToolsOpened()) trayWindow.hide()
+  })
+  trayWindow.on('closed', () => { trayWindow = null })
+  trayWindow.webContents.on('did-finish-load', () => {
+    if (trayState && trayWindow && !trayWindow.isDestroyed()) trayWindow.webContents.send('leefy:tray-state', trayState)
+  })
+  return trayWindow
+}
+
+function showTrayWindow() {
+  const panel = createTrayWindow()
+  positionTrayWindow()
+  panel.show()
+  panel.focus()
+}
+
+function toggleTrayWindow() {
+  if (trayWindow && !trayWindow.isDestroyed() && trayWindow.isVisible()) hideTrayWindow()
+  else showTrayWindow()
+}
+
+function createTray() {
+  try {
+    let image = nativeImage.createFromPath(ICON)
+    if (image.isEmpty()) image = nativeImage.createFromPath(path.join(__dirname, 'icon.ico'))
+    if (image.isEmpty()) {
+      logLine('tray icon missing')
+      return
+    }
+    // Windows asks for 16 px in the notification area; giving it the 256 px app icon makes
+    // Explorer resample it with blurry edges.
+    tray = new Tray(image.resize({ width: 16, height: 16, quality: 'best' }))
+    tray.setToolTip('Leefy')
+    tray.on('click', () => toggleTrayWindow())
+    tray.on('double-click', () => showMainWindow())
+    refreshTray()
+    createTrayWindow()
+  } catch (error) {
+    logLine('tray failed: ' + String(error && error.message ? error.message : error))
+  }
+}
+
+function sanitizeTrayState(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const clean = (value, limit) => String(value == null ? '' : value).slice(0, limit)
+  const artwork = clean(raw.artworkUrl, 2_000_000)
+  const safeArtwork = /^(https:\/\/|http:\/\/|data:image\/|app:\/\/)/i.test(artwork) ? artwork : ''
+  const duration = Number(raw.duration)
+  const position = Number(raw.position)
+  return {
+    id: clean(raw.id, 180),
+    title: clean(raw.title, 180),
+    artist: clean(raw.artist, 180),
+    album: clean(raw.album, 180),
+    source: clean(raw.source, 40),
+    artworkUrl: safeArtwork,
+    playing: Boolean(raw.playing),
+    position: Number.isFinite(position) ? Math.max(0, position) : 0,
+    duration: Number.isFinite(duration) ? Math.max(0, duration) : 0,
+  }
+}
+
 function createWindow() {
   const saved = readWindowState()
   const win = new BrowserWindow({
@@ -785,6 +975,7 @@ function createWindow() {
     if (win !== ytWindow) win.show()
   })
   ytHost = win
+  mainWindow = win
   // Resizing fires in bursts; the state only has to be current when the window goes away.
   let stateTimer = 0
   const rememberState = () => {
@@ -793,13 +984,27 @@ function createWindow() {
   }
   win.on('resize', rememberState)
   win.on('move', rememberState)
-  win.on('close', () => { clearTimeout(stateTimer); writeWindowState(win) })
+  win.on('close', (event) => {
+    clearTimeout(stateTimer)
+    writeWindowState(win)
+    // Closing the window parks Leefy in the tray instead of cutting the music. The tray menu's
+    // "Выход" and app.quit() set the flag that lets this handler through.
+    if (!quitting) {
+      event.preventDefault()
+      win.hide()
+    }
+  })
+  win.on('hide', () => { if (ytWindow && !ytWindow.isDestroyed()) ytWindow.hide() })
+  win.on('show', () => { if (ytWindow && !ytWindow.isDestroyed()) ytWindow.showInactive() })
   const reposition = () => {
     if (ytWindow && !ytWindow.isDestroyed() && win.isVisible()) ytWindow.setBounds(ytBounds())
   }
   win.on('move', reposition)
   win.on('resize', reposition)
-  win.on('closed', () => { if (ytWindow && !ytWindow.isDestroyed()) ytWindow.close() })
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+    if (ytWindow && !ytWindow.isDestroyed()) ytWindow.close()
+  })
   win.loadURL('app://leefy/index.html')
 
   win.webContents.on('did-fail-load', (_event, code, description, url) => logLine(`fail-load ${code} ${description} ${url}`))
@@ -830,12 +1035,12 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('before-quit', () => { discordStop() })
-
-app.on('second-instance', () => {
-    const [win] = BrowserWindow.getAllWindows()
-    if (win) { if (win.isMinimized()) win.restore(); if (win.isVisible()) win.focus() }
+  app.on('before-quit', () => {
+    quitting = true
+    discordStop()
   })
+
+app.on('second-instance', () => { showMainWindow() })
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
@@ -886,6 +1091,43 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
  ipcMain.on('leefy:version', (event) => { event.returnValue = app.getVersion() })
  ipcMain.handle('leefy:update-check', async (_event, force) => checkForUpdates(Boolean(force)))
 
+ // Playback state flows one way: main renderer -> tray popup. Commands flow the other way and
+ // are handled by the same store actions as the main window, so a tray click can never fork the
+ // queue or start a second audio element.
+ ipcMain.on('leefy:tray-state', (event, raw) => {
+   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return
+   trayState = sanitizeTrayState(raw)
+   refreshTray()
+   if (trayWindow && !trayWindow.isDestroyed() && !trayWindow.webContents.isLoading()) {
+     trayWindow.webContents.send('leefy:tray-state', trayState)
+   }
+ })
+
+ ipcMain.on('leefy:tray-progress', (event, raw) => {
+   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents || !trayState) return
+   const position = Number(raw && raw.position)
+   const duration = Number(raw && raw.duration)
+   trayState = {
+     ...trayState,
+     position: Number.isFinite(position) ? Math.max(0, position) : trayState.position,
+     duration: Number.isFinite(duration) && duration > 0 ? duration : trayState.duration,
+   }
+   if (trayWindow && !trayWindow.isDestroyed()) {
+     trayWindow.webContents.send('leefy:tray-progress', { position: trayState.position, duration: trayState.duration })
+   }
+ })
+
+ ipcMain.on('leefy:tray-ready', (event) => {
+   if (!trayWindow || trayWindow.isDestroyed() || event.sender !== trayWindow.webContents) return
+   if (trayState) trayWindow.webContents.send('leefy:tray-state', trayState)
+ })
+
+ ipcMain.on('leefy:tray-command', (event, command) => {
+   if (!trayWindow || trayWindow.isDestroyed() || event.sender !== trayWindow.webContents) return
+   if (!['toggle', 'next', 'prev', 'open', 'close', 'quit'].includes(command)) return
+   sendTrayCommand(command)
+ })
+
  ipcMain.handle('leefy:open-external', async (_event, rawUrl) => {
   try {
    const url = new URL(String(rawUrl || ''))
@@ -925,20 +1167,23 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
     })
 
     createWindow()
+    createTray()
     registerMediaKeys()
     // Quiet background check: the settings pane reads the cache instantly, and a failed check
     // never interrupts playback or opens a dialog.
     setTimeout(() => { void checkForUpdates(false).then((result) => { if (result.available) logLine('update available ' + result.latestVersion) }) }, 15000)
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
-    })
+    app.on('activate', () => showMainWindow())
   })
 
   app.on('will-quit', () => {
     globalShortcut.unregisterAll()
+    if (tray) { tray.destroy(); tray = null }
+    if (trayWindow && !trayWindow.isDestroyed()) trayWindow.destroy()
   })
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
+    // With a tray icon the app is allowed to live without a visible window. Quit comes from the
+    // tray menu, the update flow, or the OS shutting the session down.
+    if (!tray && process.platform !== 'darwin') app.quit()
   })
 }

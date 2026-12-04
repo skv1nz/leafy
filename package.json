@@ -1,11 +1,14 @@
 {
   "name": "leefy",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Leefy — adaptive music player with synth engine, equalizer, visualizers and multi-source search",
   "homepage": "https://skv1nz.github.io/leefy/",
-  "repository": { "type": "git", "url": "https://github.com/skv1nz/leefy.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/skv1nz/leefy.git"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

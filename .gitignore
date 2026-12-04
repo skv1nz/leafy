@@ -19,3 +19,8 @@ Thumbs.db
 
 # Scratch captures
 docs/*.tmp
+.shot-profile/
+tray-check.png
+tray-final.png
+tray-new.png
+app-new.jpg

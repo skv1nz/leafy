@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: app:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Leefy</title>
+<style>
+  @font-face {
+    font-family: 'Fraunces';
+    src: url('fonts/fraunces.woff2') format('woff2');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Instrument Sans';
+    src: url('fonts/instrument-sans.woff2') format('woff2');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  :root {
+    --ink: #f2f8f2;
+    --soft: #c4d4c8;
+    --muted: #8ba093;
+    --mint: #b6efc4;
+    --mint-deep: #7fd59a;
+    --line: rgba(220, 245, 226, 0.14);
+    --line-strong: rgba(220, 245, 226, 0.24);
+    --panel: #0a120d;
+    --display: 'Fraunces', 'Segoe UI Variable Display', 'Segoe UI', serif;
+    --ui: 'Instrument Sans', 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+  body {
+    padding: 10px;
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--ui);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: 15px 17px 14px;
+    overflow: hidden;
+    border: 1px solid rgba(218, 247, 226, 0.17);
+    border-radius: 24px;
+    background: var(--panel);
+    box-shadow:
+      0 28px 70px rgba(0, 0, 0, 0.62),
+      0 2px 8px rgba(0, 0, 0, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    isolation: isolate;
+    animation: arrive 220ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
+  }
+  @keyframes arrive {
+    from { opacity: 0; transform: translateY(7px) scale(0.982); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .ambient {
+    position: absolute;
+    z-index: -3;
+    inset: -42px;
+    width: calc(100% + 84px);
+    height: calc(100% + 84px);
+    object-fit: cover;
+    opacity: 0;
+    filter: blur(38px) saturate(1.15) brightness(0.65);
+    transform: scale(1.18);
+    transition: opacity 480ms ease;
+  }
+  .ambient.is-ready { opacity: 0.52; }
+  .wash {
+    position: absolute;
+    z-index: -2;
+    inset: 0;
+    background:
+      radial-gradient(120% 74% at 50% 0%, rgba(151, 232, 174, 0.13), transparent 58%),
+      linear-gradient(180deg, rgba(7, 15, 10, 0.77) 0%, rgba(7, 14, 10, 0.92) 46%, #08110c 100%);
+  }
+  .grain {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    opacity: 0.15;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.42'/%3E%3C/svg%3E");
+    mix-blend-mode: soft-light;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: none;
+    min-height: 26px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--mint);
+  }
+  .brand__leaf { display: block; filter: drop-shadow(0 0 9px rgba(155, 238, 178, 0.28)); }
+  .brand__name {
+    font-family: var(--display);
+    font-size: 16px;
+    font-weight: 560;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+    font-variation-settings: 'SOFT' 50, 'WONK' 1;
+  }
+  .brand__state {
+    margin-left: 2px;
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
+    font-size: 9.5px;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .iconbtn {
+    display: grid;
+    place-items: center;
+    width: 27px;
+    height: 27px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    color: var(--muted);
+    background: transparent;
+    transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+  }
+  .iconbtn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.07); border-color: var(--line); }
+
+  .artstage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 100%;
+    height: 174px;
+    margin: 11px 0 13px;
+  }
+  .artstage::before {
+    content: '';
+    position: absolute;
+    width: 142px;
+    height: 142px;
+    border-radius: 50%;
+    background: rgba(145, 228, 168, 0.17);
+    filter: blur(32px);
+    opacity: 0.9;
+  }
+  .art {
+    position: relative;
+    width: 172px;
+    height: 172px;
+    border-radius: 17px;
+    object-fit: cover;
+    box-shadow:
+      0 20px 42px rgba(0, 0, 0, 0.46),
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    background: #122018;
+  }
+  .art[hidden] { display: none; }
+  .artfallback {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 172px;
+    height: 172px;
+    overflow: hidden;
+    border-radius: 17px;
+    color: var(--mint);
+    background:
+      radial-gradient(90% 90% at 25% 18%, rgba(182, 239, 196, 0.22), transparent 62%),
+      linear-gradient(145deg, #153021, #0b1710 72%);
+    box-shadow:
+      0 20px 42px rgba(0, 0, 0, 0.46),
+      0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  .artfallback[hidden] { display: none; }
+  .artfallback::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(115deg, transparent 0 17px, rgba(255, 255, 255, 0.028) 17px 18px);
+  }
+  .artfallback svg { opacity: 0.82; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.3)); }
+
+  .meta { flex: none; min-width: 0; }
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 16px;
+    margin-bottom: 3px;
+    font-size: 9.5px;
+    font-weight: 620;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--mint-deep);
+  }
+  .eyebrow__dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 0 3px rgba(127, 213, 154, 0.13);
+  }
+  .eyebrow__source { color: var(--muted); font-weight: 540; letter-spacing: 0.08em; }
+  .title {
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-family: var(--display);
+    font-size: 21px;
+    font-weight: 590;
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variation-settings: 'SOFT' 35, 'WONK' 1;
+  }
+  .artist {
+    margin: 4px 0 0;
+    overflow: hidden;
+    color: var(--soft);
+    font-size: 12px;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .timeline { flex: none; margin-top: 13px; }
+  .track {
+    position: relative;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: rgba(223, 243, 228, 0.13);
+  }
+  .fill {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #7fd59a, var(--mint));
+    box-shadow: 0 0 12px rgba(182, 239, 196, 0.3);
+    transition: width 950ms linear;
+  }
+  .times {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 9.5px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 21px;
+    flex: none;
+    margin-top: 7px;
+  }
+  .ctrl {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--soft);
+    background: transparent;
+    transition: transform 120ms ease, color 140ms ease, background 140ms ease;
+  }
+  .ctrl:hover { color: var(--ink); background: rgba(255, 255, 255, 0.065); }
+  .ctrl:active { transform: scale(0.92); }
+  .ctrl:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  .play {
+    width: 54px;
+    height: 54px;
+    color: #07110b;
+    background: var(--mint);
+    box-shadow: 0 8px 24px rgba(127, 213, 154, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+    transition: transform 130ms ease, background 160ms ease, box-shadow 160ms ease;
+  }
+  .play:hover { color: #07110b; background: #c8f8d4; box-shadow: 0 10px 30px rgba(127, 213, 154, 0.3); }
+  .play:active { transform: scale(0.95); }
+  .play svg { transform: translateX(1px); }
+  .play[data-playing='true'] svg { transform: none; }
+
+  .open {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex: none;
+    width: 100%;
+    min-height: 38px;
+    margin-top: 9px;
+    padding: 0 13px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: var(--soft);
+    background: rgba(255, 255, 255, 0.035);
+    font: 530 11.5px/1 var(--ui);
+    letter-spacing: 0.005em;
+    transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+  }
+  .open:hover { color: var(--ink); border-color: var(--line-strong); background: rgba(255, 255, 255, 0.065); }
+  .open:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  .open__arrow { color: var(--muted); transition: transform 160ms ease, color 160ms ease; }
+  .open:hover .open__arrow { color: var(--mint); transform: translate(1px, -1px); }
+
+  .card[data-empty='true'] .timeline,
+  .card[data-empty='true'] .controls .ctrl:not(.play),
+  .card[data-empty='true'] .artstage::before { opacity: 0.32; pointer-events: none; }
+  .card[data-empty='true'] .play { opacity: 0.9; }
+</style>
+</head>
+<body>
+  <main class="card" id="card" data-empty="true" data-playing="false">
+    <img class="ambient" id="ambient" alt="" aria-hidden="true" />
+    <div class="wash"></div>
+    <div class="grain"></div>
+
+    <header class="top">
+      <div class="brand">
+        <svg class="brand__leaf" viewBox="0 0 32 32" width="23" height="23" aria-hidden="true">
+          <path d="M16 27c0-9 5-14 12-15-1 8-5 13-12 15Z" fill="currentColor" opacity=".92" />
+          <path d="M16 27c0-7-4-11-10-12 1 6 4 10 10 12Z" fill="currentColor" opacity=".53" />
+        </svg>
+        <span class="brand__name">leefy</span>
+        <span class="brand__state">в трее</span>
+      </div>
+      <button class="iconbtn" id="close" type="button" aria-label="Свернуть панель" title="Свернуть">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="artstage">
+      <img class="art" id="art" alt="" hidden />
+      <div class="artfallback" id="artfallback" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="68" height="68">
+          <path d="M16 28c0-10 6-16 14-17-1 9-6 15-14 17Z" fill="currentColor" opacity=".9" />
+          <path d="M16 28c0-8-5-13-12-14 1 7 5 12 12 14Z" fill="currentColor" opacity=".52" />
+        </svg>
+      </div>
+    </div>
+
+    <section class="meta">
+      <div class="eyebrow">
+        <span class="eyebrow__dot"></span>
+        <span id="eyebrow">Сейчас в Leefy</span>
+        <span class="eyebrow__source" id="source"></span>
+      </div>
+      <h1 class="title" id="title">Пока тихо</h1>
+      <p class="artist" id="artist">Открой Leefy и включи волну</p>
+    </section>
+
+    <div class="timeline" aria-hidden="true">
+      <div class="track"><span class="fill" id="fill"></span></div>
+      <div class="times"><span id="elapsed">0:00</span><span id="total">0:00</span></div>
+    </div>
+
+    <div class="controls">
+      <button class="ctrl" id="prev" type="button" aria-label="Предыдущий трек" title="Предыдущий">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><path d="M6.2 5.3a1 1 0 0 1 1 1v11.4a1 1 0 1 1-2 0V6.3a1 1 0 0 1 1-1Zm12.4.2a1 1 0 0 1 .4.8v11.4a1 1 0 0 1-1.55.83L8.6 12.83a1 1 0 0 1 0-1.66l8.85-5.7a1 1 0 0 1 1.15.03Z"/></svg>
+      </button>
+      <button class="ctrl play" id="toggle" type="button" aria-label="Играть" title="Играть / пауза" data-playing="false"></button>
+      <button class="ctrl" id="next" type="button" aria-label="Следующий трек" title="Следующий">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><path d="M17.8 5.3a1 1 0 0 1 1 1v11.4a1 1 0 1 1-2 0V6.3a1 1 0 0 1 1-1ZM5.4 5.5a1 1 0 0 1 1.15-.03l8.85 5.7a1 1 0 0 1 0 1.66l-8.85 5.7A1 1 0 0 1 5 17.7V6.3a1 1 0 0 1 .4-.8Z"/></svg>
+      </button>
+    </div>
+
+    <button class="open" id="open" type="button">
+      <span>Открыть окно Leefy</span>
+      <svg class="open__arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>
+    </button>
+  </main>
+
+<script>
+  const api = window.trayApi
+  const $ = (id) => document.getElementById(id)
+  const card = $('card')
+  const art = $('art')
+  const fallback = $('artfallback')
+  const ambient = $('ambient')
+  const title = $('title')
+  const artist = $('artist')
+  const source = $('source')
+  const eyebrow = $('eyebrow')
+  const fill = $('fill')
+  const elapsed = $('elapsed')
+  const total = $('total')
+  const toggle = $('toggle')
+
+  const PLAY_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8.2 5.15a1 1 0 0 1 1.52-.85l10.1 6.85a1 1 0 0 1 0 1.7L9.72 19.7a1 1 0 0 1-1.52-.85V5.15Z"/></svg>'
+  const PAUSE_ICON = '<svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true"><rect x="6.4" y="5" width="3.9" height="14" rx="1.2"/><rect x="13.7" y="5" width="3.9" height="14" rx="1.2"/></svg>'
+  const SOURCE_NAMES = {
+    soundcloud: 'SoundCloud', youtube: 'YouTube', ytmusic: 'YouTube Music', spotify: 'Spotify',
+    yandex: 'Яндекс Музыка', itunes: 'iTunes', local: 'Локальный файл', leefy: 'Leefy',
+  }
+
+  let current = null
+  let baseline = { position: 0, duration: 0, at: performance.now(), playing: false }
+
+  function clock(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
+    const whole = Math.floor(seconds)
+    const minutes = Math.floor(whole / 60)
+    return minutes + ':' + String(whole % 60).padStart(2, '0')
+  }
+
+  function setArtwork(url) {
+    if (!url) {
+      art.hidden = true
+      fallback.hidden = false
+      ambient.classList.remove('is-ready')
+      ambient.removeAttribute('src')
+      return
+    }
+    if (art.getAttribute('src') !== url) {
+      art.hidden = false
+      fallback.hidden = true
+      art.src = url
+      ambient.src = url
+    }
+  }
+
+  function paintProgress() {
+    const duration = baseline.duration
+    const position = Math.min(
+      duration > 0 ? duration : Infinity,
+      Math.max(0, baseline.position + (baseline.playing ? (performance.now() - baseline.at) / 1000 : 0)),
+    )
+    fill.style.width = duration > 0 ? Math.min(100, (position / duration) * 100) + '%' : '0%'
+    fill.style.transition = baseline.playing ? 'width 950ms linear' : 'none'
+    elapsed.textContent = clock(position)
+    total.textContent = duration > 0 ? clock(duration) : '—:—'
+  }
+
+  function paint(state) {
+    current = state || null
+    const hasTrack = Boolean(current && current.title)
+    card.dataset.empty = hasTrack ? 'false' : 'true'
+    card.dataset.playing = current && current.playing ? 'true' : 'false'
+    title.textContent = hasTrack ? current.title : 'Пока тихо'
+    artist.textContent = hasTrack
+      ? [current.artist, current.album && current.album !== current.artist ? current.album : ''].filter(Boolean).join('  ·  ')
+      : 'Открой Leefy и включи волну'
+    source.textContent = hasTrack && current.source ? (SOURCE_NAMES[current.source] || current.source) : ''
+    eyebrow.textContent = hasTrack ? (current.playing ? 'Сейчас играет' : 'Пауза') : 'Сейчас в Leefy'
+    setArtwork(hasTrack ? current.artworkUrl : '')
+    baseline = {
+      position: Number(current && current.position) || 0,
+      duration: Number(current && current.duration) || 0,
+      at: performance.now(),
+      playing: Boolean(current && current.playing),
+    }
+    toggle.dataset.playing = current && current.playing ? 'true' : 'false'
+    toggle.innerHTML = current && current.playing ? PAUSE_ICON : PLAY_ICON
+    toggle.setAttribute('aria-label', current && current.playing ? 'Пауза' : 'Играть')
+    paintProgress()
+  }
+
+  function progress(update) {
+    if (!current || !update) return
+    current.position = Number(update.position) || 0
+    if (Number(update.duration) > 0) current.duration = Number(update.duration)
+    baseline = {
+      position: current.position,
+      duration: Number(current.duration) || 0,
+      at: performance.now(),
+      playing: Boolean(current.playing),
+    }
+    paintProgress()
+  }
+
+  art.addEventListener('load', () => {
+    art.hidden = false
+    fallback.hidden = true
+  })
+  art.addEventListener('error', () => {
+    art.hidden = true
+    fallback.hidden = false
+    ambient.classList.remove('is-ready')
+  })
+  ambient.addEventListener('load', () => ambient.classList.add('is-ready'))
+  ambient.addEventListener('error', () => ambient.classList.remove('is-ready'))
+
+  $('prev').addEventListener('click', () => api.command('prev'))
+  $('next').addEventListener('click', () => api.command('next'))
+  toggle.addEventListener('click', () => api.command('toggle'))
+  $('close').addEventListener('click', () => api.command('close'))
+  $('open').addEventListener('click', () => api.command('open'))
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { api.command('close'); return }
+    if (event.key === ' ') { event.preventDefault(); api.command('toggle'); return }
+    if (event.key === 'ArrowRight') { event.preventDefault(); api.command('next'); return }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); api.command('prev') }
+  })
+
+  api.onState(paint)
+  api.onProgress(progress)
+  api.ready()
+  setInterval(paintProgress, 250)
+  paint(null)
+</script>
+</body>
+</html>

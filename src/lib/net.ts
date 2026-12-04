@@ -49,6 +49,21 @@ type DesktopBridge = {
   /** Open a verified GitHub page in the default browser. */
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>
   onMediaKey?: (handler: (command: string) => void) => () => void
+  /** Publish the playing track to the tray popup. */
+  trayState?: (state: {
+    id: string
+    title: string
+    artist: string
+    album: string
+    source: string
+    artworkUrl?: string
+    playing: boolean
+    position: number
+    duration: number
+  }) => void
+  trayProgress?: (progress: { position: number; duration: number }) => void
+  /** Commands from the tray popup, already routed through the main process. */
+  onTrayCommand?: (handler: (command: 'toggle' | 'next' | 'prev') => void) => () => void
 }
 
 declare global {

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef } from 'react'
 import { Background } from './components/Background'
 import { PlayerBar } from './components/PlayerBar'
+import { TrayBridge } from './components/TrayBridge'
 import { Rail } from './components/Rail'
 import { TopBar } from './components/TopBar'
 import { NowPlaying } from './components/NowPlaying'
@@ -153,6 +154,7 @@ export function App() {
         </main>
         <NowPlaying />
         <PlayerBar />
+        <TrayBridge />
         <Shortcuts open={helpOpen} onClose={() => setHelpOpen(false)} />
       </div>
     </>

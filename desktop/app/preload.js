@@ -23,4 +23,11 @@ contextBridge.exposeInMainWorld('leefy', {
     ipcRenderer.on('leefy:media-key', listener)
     return () => ipcRenderer.removeListener('leefy:media-key', listener)
   },
+  trayState: (state) => ipcRenderer.send('leefy:tray-state', state),
+  trayProgress: (progress) => ipcRenderer.send('leefy:tray-progress', progress),
+  onTrayCommand: (handler) => {
+    const listener = (_event, command) => handler(command)
+    ipcRenderer.on('leefy:tray-command', listener)
+    return () => ipcRenderer.removeListener('leefy:tray-command', listener)
+  },
 })
