@@ -321,26 +321,46 @@ function ensureYouTubeWindow() {
   ytWindow.webContents.setUserAgent(YT_UA)
  ytWindow.webContents.on('did-finish-load', () => { void ytWindow?.webContents.insertCSS('video{display:none!important}') })
 ytWindow.webContents.on('dom-ready', () => {
- // The page can start a video before the 300 ms nudge interval sees it. A guarded listener
- // puts the saved volume in place on loadstart/play, so the first second is never full blast.
+ // YouTube restores its own remembered volume when it swaps videos. That value can be far
+ // above the app's slider, and waiting for the next poll is long enough to hear a blast.
+ // Bind every video element and put the app's level back in the same tick as volumechange.
  void ytWindow?.webContents.executeJavaScript(`(() => {
  window.__leefyVolume = ${ytVolume}
+ const level = () => {
+ const value = Number(window.__leefyVolume)
+ return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : null
+ }
+ const bind = (video) => {
+ if (!video || video.__leefyVolumeBound) return
+ video.__leefyVolumeBound = true
+ video.addEventListener('volumechange', () => {
+ const target = level()
+ if (target === null) return
+ if (Math.abs(video.volume - target) > 0.001) video.volume = target
+ })
+ }
  const apply = () => {
- const target = Number(window.__leefyVolume)
- if (!Number.isFinite(target)) return
- for (const v of document.querySelectorAll('video')) {
- if (v.volume !== target) v.volume = target
- if (target === 0) v.muted = true
+ const target = level()
+ if (target === null) return
+ for (const video of document.querySelectorAll('video')) {
+ bind(video)
+ if (Math.abs(video.volume - target) > 0.001) video.volume = target
  }
  }
+ window.__leefyApplyVolume = apply
  if (window.__leefyVolumeGuard) { apply(); return }
  window.__leefyVolumeGuard = true
- document.addEventListener('loadstart', apply, true)
- document.addEventListener('loadedmetadata', apply, true)
- document.addEventListener('canplay', apply, true)
- document.addEventListener('play', apply, true)
+ const onMediaEvent = (event) => {
+ if (event.target && event.target.tagName === 'VIDEO') bind(event.target)
  apply()
-})()`)
+ }
+ document.addEventListener('volumechange', onMediaEvent, true)
+ document.addEventListener('loadstart', onMediaEvent, true)
+ document.addEventListener('loadedmetadata', onMediaEvent, true)
+ document.addEventListener('canplay', onMediaEvent, true)
+ document.addEventListener('play', onMediaEvent, true)
+ apply()
+})()`).catch(() => undefined)
 })
   ytWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url)
@@ -389,7 +409,7 @@ async function openYouTube(videoId, volume) {
  return
  }
  try {
- const value = await ytWindow.webContents.executeJavaScript(`(() => { window.__leefyVolume = ${ytVolume}; const v = document.querySelector('video'); if (!v) return { time: 0, paused: true }; v.volume = ${ytVolume}; if (v.paused) void v.play().catch(() => undefined); if (!v.paused && v.currentTime > 0.2) { v.volume = ${ytVolume}; v.muted = ${ytVolume === 0}; } return { time: v.currentTime, paused: v.paused, muted: v.muted }; })()`) 
+ const value = await ytWindow.webContents.executeJavaScript(`(() => { window.__leefyVolume = ${ytVolume}; const v = document.querySelector('video'); if (!v) return { time: 0, paused: true }; if (typeof window.__leefyApplyVolume === 'function') window.__leefyApplyVolume(); if (v.paused) void v.play().catch(() => undefined); if (!v.paused && v.currentTime > 0.2) { v.volume = ${ytVolume}; v.muted = ${ytVolume === 0}; } return { time: v.currentTime, paused: v.paused, muted: v.muted }; })()`) 
  if (value && !value.paused && Number(value.time) > 0.2) clearInterval(nudge)
  } catch { /* the page is still navigating */ }
  }, 300)
@@ -409,19 +429,20 @@ function youtubeCommand(command, payload) {
   const clamp01 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1))
   const seconds = Math.max(0, Number(payload && payload.seconds) || 0)
   const volume = clamp01(Number(payload && payload.value))
+ if (command === 'volume') ytVolume = volume
  const rate = Math.max(0.5, Math.min(2, Number(payload && payload.rate) || 1))
   // The video element is the only part of the page we touch: pause/play already worked, and the
   // progress bar in the main window needs the same clock, seek and volume as the engine tracks.
   const js = command === 'pause'
     ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; v.pause(); return 'paused' })()"
     : command === 'play'
-      ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; void v.play(); return 'playing' })()"
+      ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; const level = Number(window.__leefyVolume); if (Number.isFinite(level)) { v.volume = Math.max(0, Math.min(1, level)); v.muted = level === 0; } void v.play().catch(() => undefined); return 'playing' })()"
       : command === 'seek'
         ? `(() => { const v = document.querySelector('video'); if (!v) return null; v.currentTime = ${seconds}; return { time: v.currentTime } })()`
         : command === 'rate'
  ? `(() => { const v = document.querySelector('video'); if (!v) return null; v.playbackRate = ${rate}; v.preservesPitch = true; return { rate: v.playbackRate } })()`
  : command === 'volume'
-          ? `(() => { const v = document.querySelector('video'); if (!v) return null; ytVolume = ${volume}; window.__leefyVolume = ${volume}; v.volume = ${volume}; v.muted = ${volume === 0}; return { volume: v.volume, muted: v.muted } })()`
+          ? `(() => { window.__leefyVolume = ${volume}; const v = document.querySelector('video'); if (v) { v.volume = ${volume}; v.muted = ${volume === 0} } if (typeof window.__leefyApplyVolume === 'function') window.__leefyApplyVolume(); return v ? { volume: v.volume, muted: v.muted } : null })()`
           : `(() => {
               const v = document.querySelector('video')
               const text = document.body ? document.body.innerText.slice(0, 4000) : ''
