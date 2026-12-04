@@ -27,9 +27,10 @@ const TransferView = lazy(() => import('./views/TransferView').then((module) => 
 import { useStore, type View } from './state/store'
 import { engine } from './audio/engine'
 import { paletteVars } from './lib/color'
+import { recapSeason } from './lib/recapSeason'
 import { themeIsLight, themeVars } from './lib/theme'
 
-const WAYS: View[] = ['discover', 'search', 'library', 'playlists', 'artists', 'releases', 'stats', 'recap', 'equalizer', 'settings']
+const WAYS: View[] = ['discover', 'search', 'library', 'playlists', 'artists', 'releases', 'stats', 'equalizer', 'settings']
 
 export function App() {
   const {
@@ -43,6 +44,12 @@ export function App() {
   useEffect(() => {
     if (volume > 0) loudRef.current = volume
   }, [volume])
+
+  // The recap has no rail tab; it is a seasonal page. If an old shortcut or a direct route lands
+  // on it outside December and the first days of January, send the listener home.
+  useEffect(() => {
+    if (view === 'recap' && !recapSeason().open) setView('discover')
+  }, [view, setView])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

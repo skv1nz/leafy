@@ -2,13 +2,13 @@ import { useEffect, useRef } from 'react'
 import { useStore, type View } from '../state/store'
 import { useAccount } from '../lib/account'
 import {
-  IconDiscover, IconLibrary, IconMic, IconPlaylist, IconRecap, IconSearch, IconSettings, IconSliders, IconSpark, IconStats,
+  IconDiscover, IconLibrary, IconMic, IconPlaylist, IconSearch, IconSettings, IconSliders, IconSpark, IconStats,
 } from './Icons'
 
 type Item = {
   id: View
   label: 'nav.discover' | 'nav.search' | 'nav.library' | 'nav.playlists' | 'nav.artists' | 'nav.drops'
-    | 'nav.stats' | 'nav.recap' | 'nav.equalizer' | 'nav.settings'
+    | 'nav.stats' | 'nav.equalizer' | 'nav.settings'
   Icon: typeof IconDiscover
 }
 
@@ -20,7 +20,6 @@ const ITEMS: Item[] = [
   { id: 'artists', label: 'nav.artists', Icon: IconMic },
   { id: 'releases', label: 'nav.drops', Icon: IconSpark },
   { id: 'stats', label: 'nav.stats', Icon: IconStats },
-  { id: 'recap', label: 'nav.recap', Icon: IconRecap },
   { id: 'equalizer', label: 'nav.equalizer', Icon: IconSliders },
   { id: 'settings', label: 'nav.settings', Icon: IconSettings },
 ]

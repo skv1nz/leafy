@@ -111,6 +111,7 @@ export function RecapView() {
           </div>
         )}
         <div className="recap-hero__actions">
+          <button className="textbtn recap-hero__back" onClick={() => setView('discover')}>{t('recap.backHome')}</button>
           <span className="recap-hero__private">{t('recap.private')}</span>
         </div>
         {recap.previousSeconds > 0 && previousDelta !== 0 && (

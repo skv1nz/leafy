@@ -13,6 +13,7 @@ import { TrackRow } from '../components/TrackRow'
 import { IconPlay, IconPause, IconSpark } from '../components/Icons'
 import { LikeButton } from '../components/LikeButton'
 import { FeaturedCredit } from '../components/FeaturedCredit'
+import { RecapSeasonCard } from '../components/RecapSeasonCard'
 import { useWindowFocus } from '../lib/useFocus'
 
 const MOODS: MoodKey[] = ['auto', 'calm', 'happy', 'sad', 'energy', 'night', 'focus']
@@ -176,6 +177,7 @@ export function DiscoverView() {
 
   return (
     <div className="view view--discover leaf">
+      <RecapSeasonCard />
       <section className={'leafhero' + (hero ? '' : ' leafhero--empty')}>
         {hero ? (
           <>
