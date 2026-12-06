@@ -26,6 +26,7 @@ import {
 import { useQueueReorder } from '../lib/useQueueReorder'
 import { useQueueFilter } from '../lib/useQueueFilter'
 import { QueueSearch } from './QueueSearch'
+import { QueueSort } from './QueueSort'
 import { useWindowFocus } from '../lib/useFocus'
 import { SEEK_EVENT } from '../lib/seek'
 
@@ -264,7 +265,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
   const {
     t, playing, loading, duration, togglePlay, next, prev, seek, volume, setVolume,
     shuffle, toggleShuffle, smartShuffle, toggleSmartShuffle, repeat, cycleRepeat, locale, palette, theme,
-    queue, playOrder, playFromQueue, enqueue, moveInQueue, clearQueue,
+    queue, playOrder, playFromQueue, enqueue, moveInQueue, clearQueue, sortQueue,
   } = useStore()
   const [queueOpen, setQueueOpen] = useState(false)
   const upcoming = useMemo(() => {
@@ -279,6 +280,10 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
   const queuePositions = useMemo(() => new Map(upcoming.map((item, index) => [item.id, index + 1])), [upcoming])
   const filter = useQueueFilter(upcoming)
   const reorder = useQueueReorder(filter.shown, track.id, repeat === 'all', moveInQueue, !filter.filtering)
+  const sortBlocked = shuffle || smartShuffle || filter.filtering || upcoming.length < 2
+  const sortHint = filter.filtering
+    ? t('queue.sortFiltered')
+    : shuffle || smartShuffle ? t('queue.sortShuffle') : t('queue.sortHint')
   const art = useMemo(() => artworkFor(track), [track.seed, track.artworkUrl])
   // Without a lyric line the side panel would be a tall empty column, so the artwork is allowed
   // to take the whole width instead of leaving half the window blank.
@@ -416,16 +421,28 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
               </button>
             </header>
             {upcoming.length > 0 && (
-              <QueueSearch
-                wide
-                value={filter.query}
-                onChange={filter.setQuery}
-                shown={filter.shown.length}
-                total={upcoming.length}
-                label={t('queue.search')}
-                placeholder={t('queue.searchPlaceholder')}
-                clearLabel={t('queue.clearSearch')}
-              />
+              <div className="queue-tools queue-tools--wide">
+                <QueueSearch
+                  wide
+                  value={filter.query}
+                  onChange={filter.setQuery}
+                  shown={filter.shown.length}
+                  total={upcoming.length}
+                  label={t('queue.search')}
+                  placeholder={t('queue.searchPlaceholder')}
+                  clearLabel={t('queue.clearSearch')}
+                />
+                {upcoming.length > 1 && (
+                  <QueueSort
+                    wide
+                    disabled={sortBlocked}
+                    hint={sortHint}
+                    label={t('queue.sort')}
+                    options={{ title: t('queue.sortTitle'), artist: t('queue.sortArtist'), duration: t('queue.sortDuration') }}
+                    onSort={sortQueue}
+                  />
+                )}
+              </div>
             )}
             <div className="lyrics-full__queue-list" {...reorder.listProps}>
               {filter.shown.length === 0 ? (

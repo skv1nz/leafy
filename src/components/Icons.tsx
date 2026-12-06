@@ -42,6 +42,10 @@ export const IconQueue = ({ size = 20, strokeWidth = 1.6 }: IconProps) => (
  <svg {...base(size)} strokeWidth={strokeWidth}><path d="M4 7h10M4 12h10M4 17h6" /><path d="m15.5 12.8 4.2 2.7-4.2 2.7v-5.4Z" fill="currentColor" stroke="none" /></svg>
 )
 
+export const IconSort = ({ size = 16, strokeWidth = 1.7 }: IconProps) => (
+  <svg {...base(size)} strokeWidth={strokeWidth}><path d="M4 7h11M4 12h8M4 17h5" /><path d="M17.5 6.5v11M14.7 14.8l2.8 2.8 2.8-2.8" /></svg>
+)
+
 export const IconGrip = ({ size = 16 }: IconProps) => (
  <svg {...base(size)} strokeWidth={0} fill="currentColor">
  <circle cx="9" cy="6.8" r="1.15" /><circle cx="15" cy="6.8" r="1.15" />

@@ -1842,6 +1842,7 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
 }
 
 .lyrics-full__queue-row {
+  content-visibility: auto; contain-intrinsic-size: auto 57px;
   position: relative;
   display: flex;
   align-items: center;
@@ -2967,6 +2968,29 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
 .queue-search__clear:hover { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
 
 .queue-search--wide { margin: 9px 2px 3px; height: 36px; }
+
+.queue-tools { display: flex; align-items: center; gap: 6px; margin: 9px 10px 1px; }
+.queue-tools .queue-search { flex: 1; min-width: 0; margin: 0; }
+.queue-tools--wide { margin: 9px 2px 3px; }
+.queue-tools--wide .queue-search--wide { margin: 0; }
+
+.queue-sort {
+  position: relative; flex: none; display: grid; place-items: center;
+  width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 9px;
+  background: rgba(255, 255, 255, 0.028); color: var(--ink-faint); cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.queue-sort:hover, .queue-sort:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: rgba(255, 255, 255, 0.055); color: var(--ink-soft);
+}
+.queue-sort select {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer;
+}
+.queue-sort.is-disabled { opacity: 0.35; cursor: default; }
+.queue-sort.is-disabled select { cursor: default; }
+.queue-sort--wide { width: 36px; height: 36px; }
 
 .queuepanel__head {
  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;

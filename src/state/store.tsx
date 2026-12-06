@@ -71,6 +71,7 @@ export type View =
   | 'transfer'
 type NavEntry = { view: View; playlistId: string | null; artistName: string | null }
 export type RepeatMode = 'off' | 'all' | 'one'
+export type QueueSort = 'title' | 'artist' | 'duration'
 export type SourceStatus = 'idle' | 'checking' | 'ok' | 'fail'
 export type SourceStatusMap = Record<'spotify' | 'soundcloud' | 'yandex' | 'itunes' | 'youtube', SourceStatus>
 
@@ -476,6 +477,8 @@ type StoreValue = {
  removeFromQueue: (id: string) => void
  /** Keep the current track and drop everything after it. */
  clearQueue: () => void
+  /** Sort the upcoming run by title, artist or duration; the current track stays put. */
+  sortQueue: (mode: QueueSort) => void
   togglePlay: () => void
   next: () => void
   prev: () => void
@@ -1376,6 +1379,36 @@ useEffect(() => {
  setPlayOrder(queueList)
  }, [])
 
+const sortQueue = useCallback((mode: QueueSort) => {
+  const current = currentRef.current
+  const list = queueRef.current
+  // Shuffle already owns the walk order; sorting it would silently turn the shuffle into a lie.
+  if (!current || list.length < 2 || shuffleRef.current || smartShuffleRef.current) return
+  const collator = new Intl.Collator(persisted.locale === 'ru' ? 'ru-RU' : 'en-US', {
+    sensitivity: 'base', numeric: true,
+  })
+  const byTitle = (a: Track, b: Track) => collator.compare(a.title, b.title) || collator.compare(a.artist, b.artist)
+  const byArtist = (a: Track, b: Track) => collator.compare(a.artist, b.artist) || collator.compare(a.title, b.title)
+  const byDuration = (a: Track, b: Track) => {
+    const left = a.duration > 0 ? a.duration : Number.MAX_SAFE_INTEGER
+    const right = b.duration > 0 ? b.duration : Number.MAX_SAFE_INTEGER
+    return left - right || byTitle(a, b)
+  }
+  const compare = mode === 'title' ? byTitle : mode === 'artist' ? byArtist : byDuration
+  const at = list.findIndex((item) => item.id === current.id)
+  const played = at >= 0 ? list.slice(0, at) : []
+  const rest = (at >= 0 ? list.slice(at + 1) : list.filter((item) => item.id !== current.id)).sort(compare)
+  // With repeat-all the panel wraps around; putting the current row first makes every other
+  // row part of one sorted run. Without it, already played rows stay above the current one.
+  const next = repeatRef.current === 'all'
+    ? [current, ...list.filter((item) => item.id !== current.id).sort(compare)]
+    : [...played, current, ...rest]
+  queueRef.current = next
+  orderRef.current = next
+  setQueue(next)
+  setPlayOrder(next)
+}, [persisted.locale])
+
 const closeYouTube = useCallback(() => {
     youtubeRef.current = null
     ytEndedRef.current = null
@@ -1629,6 +1662,7 @@ const value: StoreValue = {
  moveInQueue,
  removeFromQueue,
  clearQueue,
+  sortQueue,
     togglePlay,
     next: () => goTo(1),
     prev: () => goTo(-1),

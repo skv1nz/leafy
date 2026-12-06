@@ -16,6 +16,7 @@ import {
 import { useQueueReorder } from '../lib/useQueueReorder'
 import { useQueueFilter } from '../lib/useQueueFilter'
 import { QueueSearch } from './QueueSearch'
+import { QueueSort } from './QueueSort'
 
 const SLEEP_CHOICES = [15, 30, 45, 60]
 const RATE_CHOICES = [0.75, 1, 1.25, 1.5, 2]
@@ -248,7 +249,7 @@ export function PlayerBar() {
  current, currentId, playing, loading, playError, duration, volume, playbackRate, shuffle, smartShuffle, repeat, locale,
  togglePlay, next, prev, seek, setVolume, setPlaybackRate, toggleShuffle, toggleSmartShuffle, cycleRepeat,
  setView, t, eq, sleep, setSleep, setHelpOpen, openArtist, youtubeVideo, removeFromQueue, clearQueue,
- queue, playOrder, playFromQueue, playQueue, enqueue, moveInQueue, createPlaylist, addTracksToPlaylist, openPlaylist,
+ queue, playOrder, playFromQueue, playQueue, enqueue, moveInQueue, sortQueue, createPlaylist, addTracksToPlaylist, openPlaylist,
  } = useStore()
  const [sleepOpen, setSleepOpen] = useState(false)
  const [queueOpen, setQueueOpen] = useState(false)
@@ -259,19 +260,23 @@ export function PlayerBar() {
  const total = duration || current?.duration || 0
  // The panel lists the queue in the order it will actually be heard; with shuffle on, the walk
  // order is what plays, so a plain queue would show songs that are not next.
- const order = playOrder.length > 0 ? playOrder : queue
- const currentIndex = currentId ? order.findIndex((item) => item.id === currentId) : -1
-const upcoming = currentIndex >= 0
+ const order = useMemo(() => (playOrder.length > 0 ? playOrder : queue), [playOrder, queue])
+ const currentIndex = useMemo(() => (currentId ? order.findIndex((item) => item.id === currentId) : -1), [order, currentId])
+ const upcoming = useMemo(() => (currentIndex >= 0
  ? repeat === 'all'
  ? [...order.slice(currentIndex + 1), ...order.slice(0, currentIndex)]
  : order.slice(currentIndex + 1)
-  : queue.filter((item) => item.id !== currentId)
-const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.duration || 0), 0)
+ : queue.filter((item) => item.id !== currentId)), [order, currentIndex, repeat, queue, currentId])
+ const queuedSeconds = useMemo(() => upcoming.reduce((sum, track) => sum + Math.max(0, track.duration || 0), 0), [upcoming])
 // One lookup table keeps filtered rows from re-scanning the full queue per row.
 const queuePositions = useMemo(() => new Map(upcoming.map((track, index) => [track.id, index + 1])), [upcoming])
 const filter = useQueueFilter(upcoming)
 // Reordering while filtered would skip hidden rows; the grip waits for the clear button.
 const reorder = useQueueReorder(filter.shown, currentId, repeat === 'all', moveInQueue, !filter.filtering)
+const sortBlocked = shuffle || smartShuffle || filter.filtering || upcoming.length < 2
+const sortHint = filter.filtering
+ ? t('queue.sortFiltered')
+ : shuffle || smartShuffle ? t('queue.sortShuffle') : t('queue.sortHint')
 
 // A closed panel should not remember yesterday's filter.
 useEffect(() => {
@@ -424,6 +429,7 @@ useEffect(() => {
  </div>
  </header>
  {upcoming.length > 0 ? (
+ <div className="queue-tools">
  <QueueSearch
  value={filter.query}
  onChange={filter.setQuery}
@@ -433,6 +439,16 @@ useEffect(() => {
  placeholder={t('queue.searchPlaceholder')}
  clearLabel={t('queue.clearSearch')}
  />
+ {upcoming.length > 1 ? (
+ <QueueSort
+ disabled={sortBlocked}
+ hint={sortHint}
+ label={t('queue.sort')}
+ options={{ title: t('queue.sortTitle'), artist: t('queue.sortArtist'), duration: t('queue.sortDuration') }}
+ onSort={sortQueue}
+ />
+ ) : null}
+ </div>
  ) : null}
  {current ? (
  <div className="queuepanel__now">
