@@ -11,8 +11,9 @@ import { FeaturedCredit } from './FeaturedCredit'
 import { primaryArtist } from '../lib/credits'
 import {
   IconNext, IconPause, IconPlay, IconPrev, IconRepeat, IconShuffle, IconSpark, IconVolume, IconSliders,
- IconMoon, IconKeyboard, IconClose, IconQueue, IconCheck, IconPlaylist,
+ IconMoon, IconKeyboard, IconClose, IconQueue, IconCheck, IconPlaylist, IconGrip,
 } from './Icons'
+import { useQueueReorder } from '../lib/useQueueReorder'
 
 const SLEEP_CHOICES = [15, 30, 45, 60]
 const RATE_CHOICES = [0.75, 1, 1.25, 1.5, 2]
@@ -245,7 +246,7 @@ export function PlayerBar() {
  current, currentId, playing, loading, playError, duration, volume, playbackRate, shuffle, smartShuffle, repeat, locale,
  togglePlay, next, prev, seek, setVolume, setPlaybackRate, toggleShuffle, toggleSmartShuffle, cycleRepeat,
  setView, t, eq, sleep, setSleep, setHelpOpen, openArtist, youtubeVideo, removeFromQueue, clearQueue,
- queue, playOrder, playFromQueue, playQueue, enqueue, createPlaylist, addTracksToPlaylist, openPlaylist,
+ queue, playOrder, playFromQueue, playQueue, enqueue, moveInQueue, createPlaylist, addTracksToPlaylist, openPlaylist,
  } = useStore()
  const [sleepOpen, setSleepOpen] = useState(false)
  const [queueOpen, setQueueOpen] = useState(false)
@@ -264,6 +265,7 @@ const upcoming = currentIndex >= 0
  : order.slice(currentIndex + 1)
   : queue.filter((item) => item.id !== currentId)
 const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.duration || 0), 0)
+const reorder = useQueueReorder(upcoming, currentId, repeat === 'all', moveInQueue)
 
  useEffect(() => {
  if (!queueOpen && !sleepOpen && !rateOpen) return
@@ -423,7 +425,17 @@ const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.du
  ) : null}
  <div className="queuepanel__list">
  {upcoming.map((track, index) => (
- <div className="queuepanel__row" key={track.id}>
+ <div className={`queuepanel__row${reorder.rowClass(track.id)}`} key={track.id} {...reorder.rowProps(track, index)}>
+ <button
+ type="button"
+ className="queuepanel__drag"
+ {...reorder.handleProps(track, index)}
+ aria-label={t('queue.reorder')}
+ aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+ title={t('queue.reorder')}
+ >
+ <IconGrip size={13} />
+ </button>
  <button
  className="queuepanel__play"
  onClick={() => {

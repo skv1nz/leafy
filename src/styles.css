@@ -1842,6 +1842,7 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
 }
 
 .lyrics-full__queue-row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -2992,10 +2993,47 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
 
 .queuepanel__row {
  content-visibility: auto; contain-intrinsic-size: auto 52px;
+ position: relative;
  display: flex; align-items: center; gap: 2px;
  padding: 0 4px 0 0; border-radius: 10px;
  transition: background var(--dur) var(--ease);
 }
+
+/* Drag handles are deliberately quiet until the row is hovered or the handle is focused. */
+.queuepanel__drag,
+.lyrics-full__queue-drag {
+ flex: none; display: grid; place-items: center;
+ width: 20px; height: 30px; padding: 0; border-radius: 6px;
+ color: var(--ink-faint); opacity: 0.42; cursor: grab;
+ transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.queuepanel__row:hover .queuepanel__drag,
+.queuepanel__drag:focus-visible,
+.lyrics-full__queue-row:hover .lyrics-full__queue-drag,
+.lyrics-full__queue-drag:focus-visible {
+ opacity: 1; color: var(--ink); background: rgba(255, 255, 255, 0.09);
+}
+
+.queuepanel__drag:active, .lyrics-full__queue-drag:active { cursor: grabbing; }
+
+.queuepanel__row.is-dragging,
+.lyrics-full__queue-row.is-dragging { opacity: 0.4; }
+
+/* The insertion line stays inside the row: content-visibility adds paint containment. */
+.queuepanel__row.is-drop-before::before,
+.queuepanel__row.is-drop-after::after,
+.lyrics-full__queue-row.is-drop-before::before,
+.lyrics-full__queue-row.is-drop-after::after {
+ content: ''; position: absolute; left: 6px; right: 6px; z-index: 2;
+ height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+
+.queuepanel__row.is-drop-before::before,
+.lyrics-full__queue-row.is-drop-before::before { top: 0; }
+
+.queuepanel__row.is-drop-after::after,
+.lyrics-full__queue-row.is-drop-after::after { bottom: 0; }
 
 .queuepanel__row:hover { background: rgba(255, 255, 255, 0.055); }
 

@@ -21,8 +21,9 @@ import { primaryArtist } from '../lib/credits'
 import { Visualizer } from './Visualizer'
 import {
   IconSpark, IconSliders, IconExpand, IconClose, IconNext, IconPause, IconPlay, IconPrev,
-  IconRepeat, IconShuffle, IconVolume, IconQueue,
+  IconRepeat, IconShuffle, IconVolume, IconQueue, IconGrip,
 } from './Icons'
+import { useQueueReorder } from '../lib/useQueueReorder'
 import { useWindowFocus } from '../lib/useFocus'
 import { SEEK_EVENT } from '../lib/seek'
 
@@ -136,7 +137,7 @@ type LyricsLinesProps = {
  * offsetTop: .lyrics is not the offsetParent of a line, so offsetTop measured from the page and
  * every scrollTo landed at the very bottom — the text looked frozen while the song moved on.
  */
-function LyricsLines({ lines, activeIndex, onSeek, className = 'lyrics', position, playing = true }: LyricsLinesProps) {
+const LyricsLines = memo(function LyricsLines({ lines, activeIndex, onSeek, className = 'lyrics', position, playing = true }: LyricsLinesProps) {
   const ref = useRef<HTMLDivElement | null>(null)
   // Someone who scrolls by hand wants to read that part; follow again after a few seconds.
   const holdUntil = useRef(0)
@@ -190,7 +191,7 @@ function LyricsLines({ lines, activeIndex, onSeek, className = 'lyrics', positio
       })}
     </div>
   )
-}
+})
 
 /**
  * The transport clock is the only thing that changes four times a second. Keeping it in a child
@@ -261,7 +262,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
   const {
     t, playing, loading, duration, togglePlay, next, prev, seek, volume, setVolume,
     shuffle, toggleShuffle, smartShuffle, toggleSmartShuffle, repeat, cycleRepeat, locale, palette, theme,
-    queue, playOrder, playFromQueue, enqueue, clearQueue,
+    queue, playOrder, playFromQueue, enqueue, moveInQueue, clearQueue,
   } = useStore()
   const [queueOpen, setQueueOpen] = useState(false)
   const upcoming = useMemo(() => {
@@ -272,6 +273,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
       ? [...order.slice(index + 1), ...order.slice(0, index)]
       : order.slice(index + 1)
   }, [queue, playOrder, repeat, track.id])
+  const reorder = useQueueReorder(upcoming, track.id, repeat === 'all', moveInQueue)
   const art = useMemo(() => artworkFor(track), [track.seed, track.artworkUrl])
   // Without a lyric line the side panel would be a tall empty column, so the artwork is allowed
   // to take the whole width instead of leaving half the window blank.
@@ -412,7 +414,17 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
               {upcoming.length === 0 ? (
                 <p className="lyrics-full__queue-empty">{t('queue.empty')}</p>
               ) : upcoming.map((item, index) => (
-                <div className="lyrics-full__queue-row" key={item.id}>
+                <div className={`lyrics-full__queue-row${reorder.rowClass(item.id)}`} key={item.id} {...reorder.rowProps(item, index)}>
+                  <button
+                    type="button"
+                    className="lyrics-full__queue-drag"
+                    {...reorder.handleProps(item, index)}
+                    aria-label={t('queue.reorder')}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    title={t('queue.reorder')}
+                  >
+                    <IconGrip size={13} />
+                  </button>
                   <button
                     type="button"
                     className="lyrics-full__queue-play"

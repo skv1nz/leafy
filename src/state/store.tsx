@@ -471,6 +471,8 @@ type StoreValue = {
  playQueue: () => void
  /** Insert tracks after the current one ('next') or at the end ('last'). Duplicates are dropped. */
  enqueue: (tracks: Track[], where: 'next' | 'last') => void
+ /** Move an upcoming track before `beforeId`; null puts it at the end. */
+ moveInQueue: (id: string, beforeId: string | null) => void
  removeFromQueue: (id: string) => void
  /** Keep the current track and drop everything after it. */
  clearQueue: () => void
@@ -1326,6 +1328,34 @@ useEffect(() => {
  setPlayOrder(order)
  }, [])
 
+ // A move is expressed relative to another row, not an absolute index. Shuffle keeps
+ // playOrder and queue in different orders; the same instruction must work for both.
+ const moveInQueue = useCallback((id: string, beforeId: string | null) => {
+ const current = currentRef.current
+ if (current?.id === id || id === beforeId) return
+ let changed = false
+ const move = (list: Track[]) => {
+ const from = list.findIndex((item) => item.id === id)
+ if (from < 0) return list
+ const without = [...list.slice(0, from), ...list.slice(from + 1)]
+ const to = beforeId === null
+ ? without.length
+ : without.findIndex((item) => item.id === beforeId)
+ if (to < 0) return list
+ const moved = [...without.slice(0, to), list[from], ...without.slice(to)]
+ if (moved.every((item, index) => item === list[index])) return list
+ changed = true
+ return moved
+ }
+ const queueList = move(queueRef.current)
+ const order = move(orderRef.current)
+ if (!changed) return
+ queueRef.current = queueList
+ orderRef.current = order
+ setQueue(queueList)
+ setPlayOrder(order)
+ }, [])
+
  const removeFromQueue = useCallback((id: string) => {
  const current = currentRef.current
  if (current?.id === id) return
@@ -1596,6 +1626,7 @@ const value: StoreValue = {
  if (head) void playAt(head, walk, false)
  },
  enqueue,
+ moveInQueue,
  removeFromQueue,
  clearQueue,
     togglePlay,
