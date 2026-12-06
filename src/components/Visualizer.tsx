@@ -71,6 +71,7 @@ export const Visualizer = memo(function Visualizer({ variant = 'bars', bars = 56
  if (visible) wake()
  else stop()
  }
+ document.addEventListener('visibilitychange', onVisibility)
 
     const render = (time: number) => {
       // Timer-driven, not rAF: nothing here needs to be synced to the 60 Hz compositor,

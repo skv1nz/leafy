@@ -12,6 +12,7 @@ const ROWS: Row[] = [
   { keys: ['N', 'P', 'Shift + ← →'], label: 'keys.track' },
   { keys: ['[', ']'], label: 'keys.speed' },
   { keys: ['L'], label: 'keys.like' },
+  { keys: ['F'], label: 'keys.fullscreen' },
   { keys: ['/'], label: 'keys.search' },
   { keys: ['1', '…', '9'], label: 'keys.views' },
   { keys: ['?'], label: 'keys.help' },

@@ -139,6 +139,9 @@ export function Background({ palette, playing = false, theme = DEFAULT_THEME }: 
  // core at six updates a second. At two it is invisible and nearly free: the drift is
  // slow enough that half-second steps read as continuous motion.
  const step = () => {
+ // The cinema overlay has its own opaque cover backdrop. Moving gradients underneath it are
+ // invisible, so skip the work until the listener leaves full screen.
+ if (document.body.classList.contains('lyrics-full-open')) return
  const seconds = performance.now() / 1000
  DRIFT.forEach((drift, index) => {
  const blob = blobs.current[index]

@@ -1592,28 +1592,46 @@ h1, h2, h3, p { margin: 0; }
   gap: clamp(24px, 4.5vw, 72px);
   align-items: center;
   padding: clamp(20px, 4vh, 54px) max(4.5vw, calc((100vw - 2600px) / 2));
-  background:
-    radial-gradient(90% 80% at 18% 12%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 62%),
-    radial-gradient(70% 60% at 92% 92%, color-mix(in srgb, var(--tint, var(--accent)) 12%, transparent), transparent 66%),
-    var(--surface-solid);
+  background: #050806;
+  isolation: isolate;
   animation: lyricsFullIn 220ms var(--ease);
   overflow: hidden;
 }
 
-@keyframes lyricsFullIn { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes lyricsFullIn { from { opacity: 0; } to { opacity: 1; } }
 
-.lyrics-full__glow {
+/* The artwork itself is the room: a defocused copy of the cover, darkened just enough that
+   lyrics stay readable. It is static and cached by the compositor, unlike an animated blur. */
+.lyrics-full__backdrop {
   position: absolute;
-  inset: -20% -10% auto -10%;
-  height: 70%;
-  background: radial-gradient(50% 60% at 22% 45%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 70%);
-  filter: blur(38px);
+  inset: -12%;
+  z-index: 0;
+  background-position: center;
+  background-size: cover;
+  filter: blur(46px) saturate(1.6) brightness(0.64);
+  transform: scale(1.12);
+  opacity: 0.94;
   pointer-events: none;
-  opacity: 0.75;
 }
+
+.lyrics-full__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(4, 7, 5, 0.14) 0%, rgba(4, 7, 5, 0.5) 48%, rgba(4, 7, 5, 0.82) 100%),
+    linear-gradient(180deg, rgba(4, 7, 5, 0.1), rgba(4, 7, 5, 0.64)),
+    radial-gradient(75% 65% at 16% 28%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 68%);
+}
+
+/* Weather is behind the opaque cinema overlay too; pausing the CSS particles there keeps
+   the compositor from animating invisible raindrops. */
+body.lyrics-full-open .weather i { animation-play-state: paused; }
 
 .lyrics-full__close {
   position: absolute;
+  z-index: 2;
   top: 22px;
   right: 24px;
   width: 40px;
@@ -1638,6 +1656,7 @@ h1, h2, h3, p { margin: 0; }
   min-width: 0;
   max-width: 1040px;
   position: relative;
+  z-index: 1;
 }
 
 .lyrics-full__coverwrap { width: clamp(190px, 40vh, 880px); margin-bottom: 18px; }
@@ -1713,6 +1732,7 @@ h1, h2, h3, p { margin: 0; }
 
 .lyrics-full__text {
   position: relative;
+  z-index: 1;
   height: min(84vh, 1500px);
   width: 100%;
   max-width: 1500px;

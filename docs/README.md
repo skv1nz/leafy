@@ -24,9 +24,9 @@ Windows и обновлениями, которые приложение ска�
 
 ## Сборка и обновления
 
-- `downloads/Leefy-0.2.4-win-x64.zip` — полная портативная сборка для Windows.
+- `downloads/Leefy-0.2.5-win-x64.zip` — полная портативная сборка для Windows.
 - `updates/latest.json` — манифест, который проверяет приложение.
-- `updates/Leefy-0.2.4-app.zip` — небольшой пакет `resources/app` с SHA-256 в манифесте.
+- `updates/Leefy-0.2.5-app.zip` — небольшой пакет `resources/app` с SHA-256 в манифесте.
 
 Манифест читается с `https://skv1nz.github.io/leefy/updates/latest.json`. Приложение
 скачивает пакет в фоне и применяет его после перезапуска. Полную сборку и манифест

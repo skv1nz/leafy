@@ -11,6 +11,8 @@ import { GENRE_LABELS, type GenreKey } from '../data/genres'
 import { SOURCE_META } from '../data/types'
 import { formatCount, formatTime } from '../lib/format'
 import { Cover } from './Cover'
+import { artworkFor } from '../lib/artwork'
+import { paletteVars } from '../lib/color'
 import { LikeButton } from './LikeButton'
 import { IconDownload } from './Icons'
 import { openDownload } from '../lib/downloadBus'
@@ -171,35 +173,59 @@ type LyricsFullProps = {
 function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, onClose, closeLabel }: LyricsFullProps) {
   const {
     t, playing, loading, duration, togglePlay, next, prev, seek, volume, setVolume,
-    shuffle, toggleShuffle, smartShuffle, toggleSmartShuffle, repeat, cycleRepeat, locale,
+    shuffle, toggleShuffle, smartShuffle, toggleSmartShuffle, repeat, cycleRepeat, locale, palette, theme,
   } = useStore()
   const [position, setPosition] = useState(0)
+  const focused = useWindowFocus()
+  const art = useMemo(() => artworkFor(track), [track.seed, track.artworkUrl])
   // Without a lyric line the side panel would be a tall empty column, so the artwork is allowed
   // to take the whole width instead of leaving half the window blank.
   const hasText = lines.length > 0 || status === 'loading'
+  // The portal lives outside .app, so it cannot inherit the cover palette. Pass the few colour
+  // variables it needs explicitly; otherwise every track would use the default green accent.
+  const overlayStyle = {
+    ...(palette ? paletteVars(palette) : {}),
+    ...(theme.accent ? { '--accent': theme.accent, '--glow': theme.accent } : {}),
+  } as CSSProperties
+  const backdropStyle = { backgroundImage: `url("${art.url}")` } as CSSProperties
+
+  // Mark the document while the cinema view is open: the live backdrop and weather can then stop
+  // painting underneath an opaque overlay instead of spending a compositor frame on invisible pixels.
+  useEffect(() => {
+    document.body.classList.add('lyrics-full-open')
+    return () => document.body.classList.remove('lyrics-full-open')
+  }, [])
 
   // The overlay is the only place that needs a live clock at this size; a quarter-second tick
-  // is cheap and stops as soon as the window is closed.
+  // is cheap and stops as soon as the window is closed or the music is paused.
   useEffect(() => {
     const read = () => setPosition(track.source === 'youtube' ? ytPosition() : engine.position())
     read()
-    const timer = window.setInterval(read, 250)
+    if (!playing) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden && focused) read()
+    }, 250)
     return () => window.clearInterval(timer)
-  }, [track.id, track.source])
+  }, [track.id, track.source, playing, focused])
 
   const total = duration > 0 ? duration : track.duration
   const shown = Math.max(0, Math.min(position, total || position))
+  const selectPosition = (value: number) => {
+    setPosition(value)
+    seek(value)
+  }
 
   return createPortal(
-    <div className={`lyrics-full${hasText ? '' : ' lyrics-full--solo'}`} role="dialog" aria-modal="true" aria-label={`${track.title} — ${track.artist}`}>
-      <div className="lyrics-full__glow" aria-hidden="true" />
+    <div className={`lyrics-full${hasText ? '' : ' lyrics-full--solo'}`} role="dialog" aria-modal="true" aria-label={`${track.title} — ${track.artist}`} style={overlayStyle}>
+      <div className="lyrics-full__backdrop" style={backdropStyle} aria-hidden="true" />
+      <div className="lyrics-full__veil" aria-hidden="true" />
       <button className="lyrics-full__close" onClick={onClose} aria-label={closeLabel} title={closeLabel}>
         <span>{closeLabel}</span>
         <IconClose size={18} />
       </button>
       <div className="lyrics-full__art">
         <div className="lyrics-full__coverwrap">
-          <Cover fluid track={track} radius={20} className="lyrics-full__cover" />
+          <Cover fluid track={track} radius={20} className="lyrics-full__cover" playing={playing} onPlay={togglePlay} />
         </div>
         <div className="lyrics-full__meta">
           <span className="lyrics-full__eyebrow">{SOURCE_META[track.source]?.label ?? ''}</span>
@@ -214,7 +240,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
               max={Math.max(1, Math.round(total))}
               step={1}
               value={Math.round(shown)}
-              onChange={(event) => seek(Number(event.target.value))}
+              onChange={(event) => selectPosition(Number(event.target.value))}
               aria-label={t('common.track')}
             />
             <span className="lyrics-full__time">{formatTime(total)}</span>
@@ -330,6 +356,20 @@ export function NowPlaying() {
       void window.leefy?.fullscreen?.(false)
     }
   }, [full])
+
+  // F is the one-key way into the cinema view, even when the pointer is far from the expand
+  // button. Escape closes it through the listener above.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyF' || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return
+      event.preventDefault()
+      setFull((value) => !value)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   if (!current) {
     return (
