@@ -17,6 +17,13 @@ contextBridge.exposeInMainWorld('leefy', {
   soundcloudClientId: (force) => ipcRenderer.invoke('leefy:sc-client-id', Boolean(force)),
   discord: (payload) => ipcRenderer.invoke('leefy:discord', payload),
   updateCheck: (force) => ipcRenderer.invoke('leefy:update-check', Boolean(force)),
+  updateDownload: () => ipcRenderer.invoke('leefy:update-download'),
+  updateInstall: (restart = true) => ipcRenderer.invoke('leefy:update-install', Boolean(restart)),
+  onUpdateProgress: (handler) => {
+    const listener = (_event, progress) => handler(progress)
+    ipcRenderer.on('leefy:update-progress', listener)
+    return () => ipcRenderer.removeListener('leefy:update-progress', listener)
+  },
   openExternal: (url) => ipcRenderer.invoke('leefy:open-external', url),
   fullscreen: (on) => ipcRenderer.invoke('leefy:fullscreen', Boolean(on)),
   saveFile: (payload) => ipcRenderer.invoke('leefy:save-file', payload),

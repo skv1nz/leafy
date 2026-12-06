@@ -96,6 +96,28 @@ export function SettingsView() {
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [update, setUpdate] = useState<UpdateStatus | null>(null)
   const [updateBusy, setUpdateBusy] = useState(false)
+  const [updatePhase, setUpdatePhase] = useState<'idle' | 'downloading' | 'ready' | 'installing' | 'error'>('idle')
+  const [updatePercent, setUpdatePercent] = useState(0)
+
+  const downloadUpdate = async () => {
+    const bridge = window.leefy?.updateDownload
+    if (!bridge) return
+    setUpdatePhase('downloading')
+    setUpdatePercent(0)
+    try {
+      const result = await bridge()
+      if (result.ok && result.ready) {
+        setUpdatePhase('ready')
+        setUpdatePercent(100)
+      } else if (result.ok && result.upToDate) {
+        setUpdatePhase('idle')
+      } else {
+        setUpdatePhase('error')
+      }
+    } catch {
+      setUpdatePhase('error')
+    }
+  }
 
   const checkUpdate = async (force = true) => {
     const bridge = window.leefy?.updateCheck
@@ -105,17 +127,59 @@ export function SettingsView() {
     }
     setUpdateBusy(true)
     try {
-      setUpdate(await bridge(force))
+      const next = await bridge(force)
+      setUpdate(next)
+      if (next.available) {
+        if (next.ready) {
+          setUpdatePhase('ready')
+          setUpdatePercent(100)
+        } else {
+          void downloadUpdate()
+        }
+      } else {
+        setUpdatePhase('idle')
+      }
     } catch (error) {
       setUpdate({ ok: false, currentVersion: window.leefy?.version ?? '0.2.0', available: false, error: error instanceof Error ? error.message : String(error) })
+      setUpdatePhase('idle')
     } finally {
       setUpdateBusy(false)
     }
   }
 
   useEffect(() => {
+    const off = window.leefy?.onUpdateProgress?.((progress) => {
+      if (progress.phase === 'download') {
+        setUpdatePhase('downloading')
+        setUpdatePercent(Math.max(0, Math.min(100, Number(progress.percent) || 0)))
+      } else if (progress.phase === 'extract') {
+        setUpdatePhase('downloading')
+        setUpdatePercent(100)
+      } else if (progress.phase === 'ready') {
+        setUpdatePhase('ready')
+        setUpdatePercent(100)
+      } else if (progress.phase === 'error') {
+        setUpdatePhase('error')
+      }
+    })
+    return () => { if (off) off() }
+  }, [])
+
+  const restartUpdate = async () => {
+    const bridge = window.leefy?.updateInstall
+    if (!bridge) return
+    setUpdatePhase('installing')
+    try {
+      const result = await bridge(true)
+      if (!result.ok) setUpdatePhase('error')
+    } catch {
+      setUpdatePhase('error')
+    }
+  }
+
+  useEffect(() => {
     if (tab === 'app' && update === null && !updateBusy) void checkUpdate(false)
-    // The app tab is the only reason to ask GitHub; opening the page never blocks startup.
+    // The app tab is the only reason to ask the site; opening the page never blocks startup.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
 
@@ -650,7 +714,15 @@ export function SettingsView() {
           <h2 className="h2">{t('settings.updates')}</h2>
           <p className="note note--wide">
             {update?.available
-              ? t('settings.updateAvailable').replace('{version}', update.latestVersion ?? '')
+              ? updatePhase === 'ready'
+                ? t('settings.updateReady').replace('{version}', update.latestVersion ?? '')
+                : updatePhase === 'downloading'
+                  ? t('settings.updateDownloading').replace('{percent}', String(updatePercent))
+                  : updatePhase === 'installing'
+                    ? t('settings.updateInstalling')
+                    : updatePhase === 'error'
+                      ? t('settings.updateFailed')
+                      : t('settings.updateAvailable').replace('{version}', update.latestVersion ?? '')
               : update?.ok && update.configured === false
                 ? t('settings.updateLocal')
                 : update?.ok
@@ -661,9 +733,19 @@ export function SettingsView() {
           </p>
         </div>
         <div className="panel__actions">
-          {update?.available && update.url && (
-            <button className="btn btn--primary" onClick={() => { void window.leefy?.openExternal?.(update.url as string) }}>
+          {update?.available && updatePhase === 'ready' && (
+            <button className="btn btn--primary" onClick={() => void restartUpdate()}>
+              {t('settings.updateRestart')}
+            </button>
+          )}
+          {update?.available && updatePhase === 'idle' && (
+            <button className="btn btn--primary" onClick={() => void downloadUpdate()}>
               {t('settings.updateDownload')}
+            </button>
+          )}
+          {update?.available && updatePhase === 'error' && (
+            <button className="btn btn--primary" onClick={() => void downloadUpdate()}>
+              {t('settings.updateRetry')}
             </button>
           )}
           <button className="btn" onClick={() => void checkUpdate(true)} disabled={updateBusy}>

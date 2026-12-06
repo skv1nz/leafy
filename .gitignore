@@ -8,6 +8,9 @@ desktop/Leefy/
 
 # Local portable builds
 Leefy-*.zip
+!docs/downloads/*.zip
+!docs/updates/*.zip
+.site-build/
 
 # Logs, caches, secrets
 *.log

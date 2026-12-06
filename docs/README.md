@@ -1,7 +1,7 @@
 # Leefy — страница проекта
 
-Статичная страница для GitHub Pages: лендинг с описанием, живыми скриншотами и ссылками на
-репозиторий и Releases.
+Статичная страница для GitHub Pages: лендинг с описанием, живыми скриншотами, сборкой для
+Windows и обновлениями, которые приложение скачивает само.
 
 **Опубликованная страница:** https://skv1nz.github.io/leefy/
 
@@ -22,12 +22,22 @@
 - `tray.png` — компактный пульт в системном трее;
 - `icon.png` — логотип проекта.
 
+## Сборка и обновления
+
+- `downloads/Leefy-0.2.4-win-x64.zip` — полная портативная сборка для Windows.
+- `updates/latest.json` — манифест, который проверяет приложение.
+- `updates/Leefy-0.2.4-app.zip` — небольшой пакет `resources/app` с SHA-256 в манифесте.
+
+Манифест читается с `https://skv1nz.github.io/leefy/updates/latest.json`. Приложение
+скачивает пакет в фоне и применяет его после перезапуска. Полную сборку и манифест
+нужно обновлять на сайте вместе; GitHub остаётся зеркалом исходников.
+
 ## Ссылки в приложении
 
-Кнопка GitHub в Discord Rich Presence и проверка обновлений ведут на
-`https://github.com/skv1nz/leefy`. Константы заданы в `desktop/app/main.js`
-(рабочая копия) и переносятся в `desktop/Leefy/resources/app/main.js` при сборке.
-Их можно переопределить переменными окружения `LEEFY_GITHUB_URL` и `LEEFY_UPDATE_REPO`.
+Кнопка GitHub в Discord Rich Presence ведёт на `https://github.com/skv1nz/leefy`.
+Проверка обновлений идёт на сайт Leefy. Адрес манифеста можно переопределить
+переменной `LEEFY_UPDATE_MANIFEST`, адрес Discord — `LEEFY_GITHUB_URL`. Для локальной
+проверки обновлений служит `LEEFY_UPDATE_ALLOW_LOCAL=1`.
 
 ## Атрибуция
 

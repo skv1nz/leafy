@@ -25,12 +25,35 @@ export type UpdateStatus = {
  currentVersion?: string
  latestVersion?: string
  available?: boolean
- /** Direct portable archive for this platform, when the release follows the usual name. */
+ /** Website-hosted app payload used by the built-in updater. */
  downloadUrl?: string
+ /** Public update page; the app itself downloads from downloadUrl. */
  url?: string
  notes?: string
  publishedAt?: string
  checkedAt?: number
+ size?: number
+ sha256?: string
+ /** The app payload is already on disk and will be applied on restart. */
+ ready?: boolean
+ downloaded?: boolean
+ error?: string
+}
+
+export type UpdateProgress = {
+ phase: 'download' | 'extract' | 'ready' | 'error'
+ version?: string
+ received?: number
+ total?: number
+ percent?: number
+ error?: string
+}
+
+export type UpdateDownloadResult = {
+ ok: boolean
+ ready?: boolean
+ upToDate?: boolean
+ version?: string
  error?: string
 }
 
@@ -46,8 +69,13 @@ type DesktopBridge = {
  soundcloudClientId: (force?: boolean) => Promise<{ ok: boolean; clientId?: string; error?: string }>
  /** Discord Rich Presence; resolves with whether the local Discord pipe accepted it. */
  discord?: (payload: DiscordActivity) => Promise<{ ok: boolean; connected?: boolean; error?: string }>
-  /** Compare the running build with the latest GitHub release or tag. */
+  /** Compare the running build with the update manifest on the Leefy website. */
   updateCheck?: (force?: boolean) => Promise<UpdateStatus>
+  /** Download and stage the app payload without leaving the player. */
+  updateDownload?: () => Promise<UpdateDownloadResult>
+  /** Apply a staged update; with restart=true the helper reopens Leefy. */
+  updateInstall?: (restart?: boolean) => Promise<{ ok: boolean; version?: string; restarting?: boolean; error?: string }>
+  onUpdateProgress?: (handler: (progress: UpdateProgress) => void) => () => void
   /** Open a verified GitHub page in the default browser. */
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>
   /** Native borderless full screen, used by the player overlay. */

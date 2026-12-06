@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 const http = require('node:http')
 const { Readable } = require('node:stream')
+const { createUpdater } = require('./updater')
 
 // The hidden player is opened by a click in the app, but Chromium does not carry that gesture
 // into a second window: without this switch the embed arrives paused and the engine waits for
@@ -530,10 +531,14 @@ function registerMediaKeys() {
 const DISCORD_CLIENT_ID = '1578127748428206321'
 const LEEFY_GITHUB_URL = process.env.LEEFY_GITHUB_URL || 'https://github.com/skv1nz/leefy'
 const LEEFY_ART_URL = 'https://i.ibb.co/sdSsQBPQ/leefy.png'
-// owner/repo is filled in by the release script and can be overridden for local testing.
-// While it is empty the updater stays quiet instead of calling an invented repository.
-const LEEFY_UPDATE_REPO = process.env.LEEFY_UPDATE_REPO || 'skv1nz/leefy'
-let updateCache = { at: 0, value: null }
+const updater = createUpdater({
+  app,
+  net,
+  log: logLine,
+  notify: (channel, payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+  },
+})
 
 
 const discord = {
@@ -723,88 +728,6 @@ function discordStop() {
 }
 
 }
-function versionParts(value) {
-  return String(value || '').replace(/^v/i, '').split(/[.+-]/).slice(0, 3).map((part) => Number.parseInt(part, 10) || 0)
-}
-
-function versionIsNewer(latest, current) {
-  const a = versionParts(latest)
-  const b = versionParts(current)
-  for (let i = 0; i < 3; i += 1) {
-    if (a[i] > b[i]) return true
-    if (a[i] < b[i]) return false
-  }
-  return false
-}
-
-/** Ask GitHub for the latest release or tag and compare it with the running build. */
-async function checkForUpdates(force = false) {
-  const currentVersion = app.getVersion()
-  if (!LEEFY_UPDATE_REPO) {
-    return { ok: true, configured: false, currentVersion, available: false }
-  }
-  if (!force && updateCache.value && Date.now() - updateCache.at < 6 * 60 * 60 * 1000) {
-    return updateCache.value
-  }
-  const headers = { 'User-Agent': 'Leefy-Updater' }
-  // GitHub's anonymous REST API shares a rate limit with every process on the network and
-  // answers 403 when it is exhausted. The public Atom feeds carry the same newest tag and have
-  // no such limit, so the updater never depends on an account or a token.
-  const feed = async (kind) => {
-    // The CDN in front of github.com can keep a deleted release for a few minutes. A unique query
-    // string makes the check see the feed as it is now, not the copy cached for the last reader.
-    const response = await net.fetch(`https://github.com/${LEEFY_UPDATE_REPO}/${kind}.atom?t=${Date.now()}`, { headers: { ...headers, 'Cache-Control': 'no-cache' } })
-    if (!response.ok) return null
-    const xml = await response.text()
-    // Do not read the feed's own <title> or the first global <link>: both belong to the feed,
-    // not the release. Entries carry the tag in their id, e.g. .../Repository/123/v0.2.1.
-    const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((match) => {
-      const block = match[1]
-      const id = block.match(/<id>[^<]*\/([^/<]+)<\/id>/)
-      const link = block.match(/<link[^>]*href="([^"]+)"/)
-      const updated = block.match(/<updated>([^<]+)<\/updated>/)
-      const raw = (id ? id[1] : (link ? decodeURIComponent(link[1].split('/').pop() || '') : '')).replace(/^v/i, '').trim()
-      return { version: raw, url: link ? link[1].replace(/&amp;/g, '&') : '', publishedAt: updated ? updated[1] : '' }
-    }).filter((entry) => entry.version && /^\d+(?:\.\d+)*/.test(entry.version))
-    let best = null
-    for (const entry of entries) {
-      if (!best || versionIsNewer(entry.version, best.version)) best = entry
-    }
-    return best
-  }
-  try {
-    // Releases first; tags cover the window before the first release is published.
-    const hit = await feed('releases') ?? await feed('tags')
-    let latestVersion = hit ? hit.version : ''
-    let url = hit ? hit.url : `https://github.com/${LEEFY_UPDATE_REPO}/releases`
-    let notes = ''
-    let publishedAt = hit ? hit.publishedAt : ''
-    const clean = latestVersion.replace(/^v/i, '')
-    const available = Boolean(clean) && versionIsNewer(clean, currentVersion)
-    // The portable Windows archive follows a predictable name, so an available update can
-    // start downloading with one click instead of sending people hunting through the release.
-    const downloadUrl = available && process.platform === 'win32' && clean
-      ? `https://github.com/${LEEFY_UPDATE_REPO}/releases/latest/download/Leefy-${clean}-win-x64.zip`
-      : ''
-    const value = {
-      ok: true,
-      configured: true,
-      currentVersion,
-      latestVersion: clean || currentVersion,
-      available,
-      downloadUrl,
-      url,
-      notes: notes.slice(0, 4000),
-      publishedAt,
-      checkedAt: Date.now(),
-    }
-    updateCache = { at: Date.now(), value }
-    return value
-  } catch (error) {
-    return { ok: false, configured: true, currentVersion, available: false, error: String(error && error.message ? error.message : error) }
-  }
-}
-
 // The tray is a tiny always-ready companion, not a second app: the audio engine stays in the
 // main renderer, and every button here travels through IPC to the same store actions. That keeps
 // one queue, one scrobble and one Discord presence no matter which window is in front.
@@ -1079,6 +1002,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('before-quit', () => {
     quitting = true
+    updater.prepareOnQuit()
     discordStop()
   })
 
@@ -1157,7 +1081,9 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
  })
 
  ipcMain.on('leefy:version', (event) => { event.returnValue = app.getVersion() })
- ipcMain.handle('leefy:update-check', async (_event, force) => checkForUpdates(Boolean(force)))
+ ipcMain.handle('leefy:update-check', async (_event, force) => updater.check(Boolean(force)))
+ ipcMain.handle('leefy:update-download', async () => updater.download())
+ ipcMain.handle('leefy:update-install', async (_event, restart) => updater.install(Boolean(restart)))
 
  // Playback state flows one way: main renderer -> tray popup. Commands flow the other way and
  // are handled by the same store actions as the main window, so a tray click can never fork the
@@ -1245,8 +1171,16 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
     createTray()
     registerMediaKeys()
     // Quiet background check: the settings pane reads the cache instantly, and a failed check
-    // never interrupts playback or opens a dialog.
-    setTimeout(() => { void checkForUpdates(false).then((result) => { if (result.available) logLine('update available ' + result.latestVersion) }) }, 15000)
+    // never interrupts playback or opens a dialog. A newer build is downloaded and staged here,
+    // so the update is ready even if the user never opens Settings.
+    setTimeout(() => {
+      void updater.check(false).then(async (result) => {
+        if (!result.available) return
+        logLine('update available ' + result.latestVersion)
+        const staged = await updater.download()
+        if (staged.ok && staged.ready) logLine('update ready to install ' + staged.version)
+      })
+    }, 15000)
     app.on('activate', () => showMainWindow())
   })
 
