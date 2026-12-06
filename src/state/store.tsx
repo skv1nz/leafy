@@ -680,9 +680,19 @@ useEffect(() => {
     listenSessionRef.current = null
   }, [])
 
-  const playAt = useCallback(async (track: Track, list?: Track[], shuffle = true) => {
+  const playAt = useCallback(async (track: Track, list?: Track[], shuffle = true, transition: 'auto' | 'manual' = 'manual') => {
     flushListenSession()
+    // Claim the generation before the first await: two fast clicks must not resume the first
+    // request after the second one and start the older track.
     const request = ++playRequestRef.current
+    // A click or a skip must never leave two songs on top of each other. Crossfade is only for
+    // automatic queue transitions; manual changes cut the old voice immediately.
+    const fade = transition === 'auto' ? crossfadeRef.current : 0
+    // YouTube lives in a separate BrowserWindow, so closing it is an IPC round trip. Wait for the
+    // window to be gone before preparing the next voice, otherwise the old video can keep singing
+    // over the new track. With no YouTube window this is an immediate no-op.
+    try { await window.leefy?.yt?.('close') } catch { /* already gone */ }
+    if (request !== playRequestRef.current) return
     playQualifiedRef.current = null
     listenSessionRef.current = {
       id: `${track.id}:${Date.now().toString(36)}:${++listenSeqRef.current}`,
@@ -720,7 +730,7 @@ useEffect(() => {
       setYouTubeVideo(null)
       ytEndedRef.current = null
       resetYtClock()
-      void window.leefy?.yt?.('close')
+      await window.leefy?.yt?.('close')
     }
     setLoading(true)
     // Click-to-first-sound is what "the app starts slowly" is really about, so measure it
@@ -754,21 +764,21 @@ useEffect(() => {
             if (request !== playRequestRef.current) {
               if (youtubeRef.current === videoId) {
                 youtubeRef.current = null
-                void bridge('close')
+                await bridge('close')
               }
               return
             }
             // A sign-in wall or a video that never started is not a stream: close it and let the
             // preview candidates below have their turn.
             youtubeRef.current = null
-            void bridge('close')
+            await bridge('close')
             resetYtClock()
             continue
           }
           if (request !== playRequestRef.current) {
             if (youtubeRef.current === videoId) {
               youtubeRef.current = null
-              void bridge('close')
+              await bridge('close')
             }
             return
           }
@@ -785,7 +795,7 @@ useEffect(() => {
         try {
           if (request !== playRequestRef.current) return
           await engine.prepare(candidate)
-          const length = await engine.start(candidate, 0, crossfadeRef.current)
+          const length = await engine.start(candidate, 0, fade)
           const started = await engine.waitStarted(6000)
           if (request !== playRequestRef.current) return
           // 0 means another track took over while this one was still buffering.
@@ -866,7 +876,7 @@ useEffect(() => {
  }, [])
 
 
-  const goTo = useCallback((direction: 1 | -1) => {
+  const goTo = useCallback((direction: 1 | -1, transition: 'auto' | 'manual' = 'manual') => {
  const track = currentRef.current
  const list = queueRef.current
  const order = orderRef.current.length > 0 ? orderRef.current : list
@@ -892,7 +902,7 @@ useEffect(() => {
  }
  const nextIndex = (index + direction + order.length) % order.length
  const target = order[nextIndex]
- if (target) void playAt(target)
+ if (target) void playAt(target, undefined, undefined, transition)
  }, [playAt, stopForSleep])
 
 // The media element and the last-second watchdog below both come through here, so a
@@ -957,7 +967,7 @@ useEffect(() => {
  const upcoming = order[index + 1] ?? (repeatRef.current === 'all' ? order[0] : undefined)
  if (upcoming?.source === 'youtube') return
  transitionRef.current = true
- goTo(1)
+ goTo(1, 'auto')
  }
  const timer = window.setInterval(tick, 250)
  return () => window.clearInterval(timer)

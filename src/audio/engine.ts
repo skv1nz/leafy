@@ -323,22 +323,43 @@ this.analyser.fftSize = 1024
  }
  if (voice.element) voice.element.onended = null
  if (voice.bufferSource) voice.bufferSource.onended = null
- const now = this.ctx.currentTime
- const gain = voice.gain.gain
- gain.cancelScheduledValues(now)
- gain.setValueAtTime(Math.max(0.0001, gain.value), now)
- gain.linearRampToValueAtTime(0.0001, now + seconds)
+ const current = Math.max(0.0001, voice.gain.gain.value)
+ // Equal-power curves: the old voice falls on a cosine and the new one rises on a sine over the
+ // same span, so their summed power stays around one instead of briefly doubling the loudness.
+ this.fadeCurve(voice.gain, current, 0.0001, seconds, 'cos')
  voice.timer = window.setTimeout(() => this.disposeVoice(voice), (seconds + 0.12) * 1000)
  this.retiring.add(voice)
  this.clearActiveRefs()
  }
 
- private fadeIn(gain: GainNode, seconds: number) {
+ private fadeCurve(gain: GainNode, from: number, to: number, seconds: number, shape: 'cos' | 'sin' | 'linear') {
  if (!this.ctx) return
+ const param = gain.gain
  const now = this.ctx.currentTime
- gain.gain.cancelScheduledValues(now)
- gain.gain.setValueAtTime(0.0001, now)
- gain.gain.linearRampToValueAtTime(1, now + Math.max(0.02, seconds))
+ const span = Math.max(0.02, seconds)
+ const start = Math.max(0.0001, from)
+ try {
+ if (typeof param.cancelAndHoldAtTime === 'function') param.cancelAndHoldAtTime(now)
+ else param.cancelScheduledValues(now)
+ } catch { param.cancelScheduledValues(now) }
+ if (span <= 0.03) {
+ param.setValueAtTime(start, now)
+ param.linearRampToValueAtTime(Math.max(0.0001, to), now + span)
+ return
+ }
+ const steps = 64
+ const curve = new Float32Array(steps)
+ for (let i = 0; i < steps; i += 1) {
+ const t = i / (steps - 1)
+ const eased = shape === 'cos' ? Math.cos((t * Math.PI) / 2) : shape === 'sin' ? Math.sin((t * Math.PI) / 2) : t
+ curve[i] = Math.max(0.0001, from + (to - from) * eased)
+ }
+ param.setValueAtTime(start, now)
+ param.setValueCurveAtTime(curve, now, span)
+ }
+
+ private fadeIn(gain: GainNode, seconds: number, equalPower = false) {
+ this.fadeCurve(gain, 0.0001, 1, seconds, equalPower ? 'sin' : 'linear')
  }
 
  stop() {
@@ -444,7 +465,7 @@ async start(track: Track, from = 0, crossfade = DEFAULT_CROSSFADE) {
  this.duration = duration
  this.offset = from
  this.startedAt = ctx.currentTime
- this.fadeIn(gain, crossfade > 0 ? 0.45 : 0.02)
+ this.fadeIn(gain, crossfade > 0 ? crossfade : 0.02, crossfade > 0)
  this.playing = true
  this.onPlayStateChange?.(true)
  return duration
@@ -483,7 +504,7 @@ async start(track: Track, from = 0, crossfade = DEFAULT_CROSSFADE) {
  this.duration = buffer.duration
  this.offset = from
  this.startedAt = ctx.currentTime
- this.fadeIn(gain, crossfade > 0 ? 0.45 : 0.02)
+ this.fadeIn(gain, crossfade > 0 ? crossfade : 0.02, crossfade > 0)
  this.playing = true
  this.onPlayStateChange?.(true)
  return this.duration

@@ -425,7 +425,20 @@ function youtubeCommand(command, payload) {
     if (command === 'close') return { ok: true }
     return { ok: false, error: 'no window' }
   }
-  if (command === 'close') { ytWindow.close(); ytWindow = null; ytVideoId = ''; return { ok: true } }
+  if (command === 'close') {
+    const win = ytWindow
+    // `close()` can be cancelled by the page's beforeunload handler; YouTube installs one.
+    // Mute first so no audio can leak out while the window is being torn down, then destroy
+    // it (destroy bypasses beforeunload) and resolve only when the window is really gone.
+    try { win.webContents.setAudioMuted(true) } catch { /* already gone */ }
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = () => { if (!settled) { settled = true; resolve({ ok: true }) } }
+      win.once('closed', finish)
+      try { win.destroy() } catch { finish() }
+      setTimeout(finish, 1200)
+    })
+  }
   const clamp01 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1))
   const seconds = Math.max(0, Number(payload && payload.seconds) || 0)
   const volume = clamp01(Number(payload && payload.value))
