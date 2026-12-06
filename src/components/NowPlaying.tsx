@@ -24,6 +24,7 @@ import {
   IconRepeat, IconShuffle, IconVolume, IconQueue,
 } from './Icons'
 import { useWindowFocus } from '../lib/useFocus'
+import { SEEK_EVENT } from '../lib/seek'
 
 type LyricRowProps = {
   text: string
@@ -37,8 +38,15 @@ type LyricRowProps = {
 }
 
 // Only the highlighted line matters here, so the panel re-renders when the line changes,
-// not fourteen times a second with the playback clock.
-function useActiveLine(lines: LyricLine[], active: boolean, ticking: boolean, readPosition: () => number) {
+// not fourteen times a second with the playback clock. The timer sleeps until the next line
+// boundary (capped at a second) instead of waking up six times a second forever.
+function useActiveLine(
+  lines: LyricLine[],
+  active: boolean,
+  ticking: boolean,
+  readPosition: () => number,
+  rate: number,
+) {
   const [index, setIndex] = useState(0)
  // The interval must not restart when the clock reader changes identity; a ref keeps the
  // running timer pointed at the current source (audio element or the YouTube window).
@@ -49,20 +57,47 @@ function useActiveLine(lines: LyricLine[], active: boolean, ticking: boolean, re
  setIndex(0)
  return
  }
- const read = () => activeLineIndex(lines, clockRef.current())
- let current = read()
+ let current = activeLineIndex(lines, clockRef.current())
  setIndex(current)
- // A slow timer keeps the highlight honest after a seek in pause, and costs nothing
- // compared with re-rendering the panel on every tick of the playback clock. An empty
- // lyrics panel starts no timer at all, and a panel hidden by focus or layout stops it.
- if (!ticking) return
- const timer = window.setInterval(() => {
- if (document.hidden) return
- const next = read()
- if (next !== current) { current = next; setIndex(next) }
- }, active ? 150 : 400)
- return () => window.clearInterval(timer)
- }, [lines, active, ticking])
+ let stopped = false
+ let timer = 0
+ const sync = () => {
+ const next = activeLineIndex(lines, clockRef.current())
+ if (next === current) return
+ current = next
+ setIndex(next)
+ }
+ const schedule = () => {
+ window.clearTimeout(timer)
+ if (stopped || !active || !ticking || document.hidden) return
+ const position = clockRef.current()
+ const next = lines.find((line) => line.time > position + 0.02)
+ if (!next) return
+ // Speed changes how soon the next timestamp arrives. Stop at least once a second so a
+ // stalled or resumed stream cannot leave the highlight behind for the rest of the song.
+ const speed = Math.max(0.25, rate)
+ const delay = Math.max(35, ((next.time - position) * 1000) / speed + 35)
+ timer = window.setTimeout(() => {
+ if (stopped) return
+ sync()
+ schedule()
+ }, Math.min(1000, delay))
+ }
+ const onSeek = () => {
+ if (stopped) return
+ sync()
+ schedule()
+ }
+ // A seek in pause used to need a 400 ms polling timer. One event moves the highlight now
+ // and lets a paused player keep its timer completely switched off.
+ window.addEventListener(SEEK_EVENT, onSeek)
+ if (active && ticking) schedule()
+ return () => {
+ stopped = true
+ window.clearTimeout(timer)
+ window.removeEventListener(SEEK_EVENT, onSeek)
+ }
+ }, [lines, active, ticking, rate])
   return index
 }
 
@@ -226,7 +261,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
   const {
     t, playing, loading, duration, togglePlay, next, prev, seek, volume, setVolume,
     shuffle, toggleShuffle, smartShuffle, toggleSmartShuffle, repeat, cycleRepeat, locale, palette, theme,
-    queue, playOrder, playFromQueue, clearQueue,
+    queue, playOrder, playFromQueue, enqueue, clearQueue,
   } = useStore()
   const [queueOpen, setQueueOpen] = useState(false)
   const upcoming = useMemo(() => {
@@ -377,22 +412,33 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
               {upcoming.length === 0 ? (
                 <p className="lyrics-full__queue-empty">{t('queue.empty')}</p>
               ) : upcoming.map((item, index) => (
-                <button
-                  type="button"
-                  key={`${item.id}-${index}`}
-                  className="lyrics-full__queue-row"
-                  onClick={() => {
-                    playFromQueue(item)
-                    setQueueOpen(false)
-                  }}
-                >
-                  <span className="lyrics-full__queue-index">{String(index + 1).padStart(2, '0')}</span>
-                  <span className="lyrics-full__queue-copy">
-                    <strong>{item.title}</strong>
-                    <em>{item.artist}</em>
-                  </span>
-                  <span className="lyrics-full__queue-time">{formatTime(item.duration)}</span>
-                </button>
+                <div className="lyrics-full__queue-row" key={item.id}>
+                  <button
+                    type="button"
+                    className="lyrics-full__queue-play"
+                    onClick={() => {
+                      playFromQueue(item)
+                      setQueueOpen(false)
+                    }}
+                  >
+                    <span className="lyrics-full__queue-index">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="lyrics-full__queue-copy">
+                      <strong>{item.title}</strong>
+                      <em>{item.artist}</em>
+                    </span>
+                    <span className="lyrics-full__queue-time">{formatTime(item.duration)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="lyrics-full__queue-pin"
+                    aria-label={t('queue.playNext')}
+                    title={t('queue.playNext')}
+                    disabled={index === 0}
+                    onClick={() => enqueue([item], 'next')}
+                  >
+                    <IconNext size={13} />
+                  </button>
+                </div>
               ))}
             </div>
             {upcoming.length > 0 && (
@@ -409,7 +455,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
 }
 
 export function NowPlaying() {
-  const { current, playing, t, locale, setView, plays, seek, playTrack, openArtist, knownTracks } = useStore()
+  const { current, playing, t, locale, setView, plays, seek, playTrack, openArtist, knownTracks, playbackRate } = useStore()
   const [remote, setRemote] = useState<{ id: string; lines: LyricLine[]; source: LyricsSource } | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'done'>('idle')
   // Only the synthetic Leefy Lab catalogue gets generated words. A real track shows its real
@@ -445,7 +491,7 @@ export function NowPlaying() {
  // YouTube plays in another window: engine.position() stands still there, so the panel must
 // read that window's clock or every line stays unhighlighted for the whole song.
  const readClock = current?.source === 'youtube' ? ytPosition : () => engine.position()
- const activeIndex = useActiveLine(lyrics, playing && ticking, ticking, readClock)
+ const activeIndex = useActiveLine(lyrics, playing && ticking, ticking, readClock, playbackRate)
   const seekRef = useRef(seek)
   seekRef.current = seek
   const handleSeek = useCallback((time: number) => seekRef.current(time), [])

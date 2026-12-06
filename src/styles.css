@@ -1629,6 +1629,18 @@ h1, h2, h3, p { margin: 0; }
    the compositor from animating invisible raindrops. */
 body.lyrics-full-open .weather i { animation-play-state: paused; }
 
+/* The cinema portal has its own opaque cover backdrop. Hide the working shell underneath so
+   its scroll views, cover images and backgrounds are not painted behind an invisible layer.
+   Root-level sheets stay outside this shell, so the download sheet still opens above the cinema. */
+body.lyrics-full-open .rail,
+body.lyrics-full-open .stage,
+body.lyrics-full-open .now,
+body.lyrics-full-open .player,
+body.lyrics-full-open .bg-blobs,
+body.lyrics-full-open .bg-photo,
+body.lyrics-full-open .bg-vignette,
+body.lyrics-full-open .bg-grain { visibility: hidden; }
+
 .lyrics-full__close {
   position: absolute;
   z-index: 2;
@@ -1832,24 +1844,55 @@ body.lyrics-full-open .weather i { animation-play-state: paused; }
 .lyrics-full__queue-row {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 2px;
   width: 100%;
-  padding: 10px 6px;
-  border: 0;
+  padding-right: 5px;
   border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
   color: var(--ink-soft);
-  text-align: left;
-  cursor: pointer;
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
 .lyrics-full__queue-row:hover,
-.lyrics-full__queue-row:focus-visible {
+.lyrics-full__queue-row:focus-within {
   background: color-mix(in srgb, var(--accent) 9%, transparent);
   color: var(--ink);
 }
+
+.lyrics-full__queue-play {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lyrics-full__queue-pin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: var(--ink-faint);
+  opacity: 0.4;
+  transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.lyrics-full__queue-pin:hover:not(:disabled),
+.lyrics-full__queue-pin:focus-visible {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.09);
+  opacity: 1;
+}
+
+.lyrics-full__queue-pin:disabled { opacity: 0.13; cursor: default; }
 
 .lyrics-full__queue-index {
   width: 20px;
@@ -2962,18 +3005,25 @@ body.lyrics-full-open .weather i { animation-play-state: paused; }
  padding: 7px 6px 7px 9px; border-radius: 10px; text-align: left;
 }
 
-.queuepanel__remove {
+.queuepanel__remove,
+.queuepanel__next {
  flex: none; display: grid; place-items: center; width: 24px; height: 24px;
  border-radius: 7px; color: var(--ink-faint); opacity: 0;
  transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
-.queuepanel__row .queuepanel__remove { opacity: 0.4; }
+.queuepanel__row .queuepanel__remove,
+.queuepanel__row .queuepanel__next { opacity: 0.4; }
 
 .queuepanel__row:hover .queuepanel__remove,
-.queuepanel__remove:focus-visible { opacity: 1; }
+.queuepanel__remove:focus-visible,
+.queuepanel__row:hover .queuepanel__next,
+.queuepanel__next:focus-visible { opacity: 1; }
 
-.queuepanel__remove:hover { color: var(--ink); background: rgba(255, 255, 255, 0.09); }
+.queuepanel__remove:hover,
+.queuepanel__next:hover:not(:disabled) { color: var(--ink); background: rgba(255, 255, 255, 0.09); }
+
+.queuepanel__row .queuepanel__next:disabled { opacity: 0.12; cursor: default; }
 
 .queuepanel__actions { display: flex; align-items: center; gap: 8px; }
 

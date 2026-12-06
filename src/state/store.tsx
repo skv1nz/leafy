@@ -19,6 +19,7 @@ import type { Palette } from '../lib/color'
 import { DEFAULT_THEME, normalizeTheme, type Theme } from '../lib/theme'
 import { translate, type Locale, type TranslationKey } from '../i18n'
 import type { ListenEvent } from '../lib/recap'
+import { announceSeek } from '../lib/seek'
 
 type YouTubeState = {
   videoId?: string
@@ -1256,9 +1257,12 @@ useEffect(() => {
     if (youtubeRef.current) {
       setYtClock(seconds)
       void window.leefy?.yt?.('seek', { seconds })
-      return
+    } else {
+      engine.seek(track, seconds)
     }
-    engine.seek(track, seconds)
+    // The lyric panel deliberately does not re-render with the playback clock. Tell it about a
+    // jump so a paused seek moves the highlight at once instead of waiting for the next timer.
+    announceSeek()
   }, [])
 
   // A sleep timer fades the last few seconds instead of cutting the sound off, which is the whole

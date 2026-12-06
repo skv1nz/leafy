@@ -245,7 +245,7 @@ export function PlayerBar() {
  current, currentId, playing, loading, playError, duration, volume, playbackRate, shuffle, smartShuffle, repeat, locale,
  togglePlay, next, prev, seek, setVolume, setPlaybackRate, toggleShuffle, toggleSmartShuffle, cycleRepeat,
  setView, t, eq, sleep, setSleep, setHelpOpen, openArtist, youtubeVideo, removeFromQueue, clearQueue,
- queue, playOrder, playFromQueue, playQueue, createPlaylist, addTracksToPlaylist, openPlaylist,
+ queue, playOrder, playFromQueue, playQueue, enqueue, createPlaylist, addTracksToPlaylist, openPlaylist,
  } = useStore()
  const [sleepOpen, setSleepOpen] = useState(false)
  const [queueOpen, setQueueOpen] = useState(false)
@@ -423,7 +423,7 @@ const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.du
  ) : null}
  <div className="queuepanel__list">
  {upcoming.map((track, index) => (
- <div className="queuepanel__row" key={`${track.id}-${index}`}>
+ <div className="queuepanel__row" key={track.id}>
  <button
  className="queuepanel__play"
  onClick={() => {
@@ -439,6 +439,15 @@ const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.du
  <em>{track.artist}<FeaturedCredit track={track} className="queuepanel__feat" /></em>
  </span>
  <span className="queuepanel__time">{formatTime(track.duration)}</span>
+ </button>
+ <button
+ className="queuepanel__next"
+ aria-label={t('queue.playNext')}
+ title={t('queue.playNext')}
+ disabled={index === 0}
+ onClick={() => enqueue([track], 'next')}
+ >
+ <IconNext size={13} />
  </button>
  <button
  className="queuepanel__remove"

@@ -34,7 +34,9 @@ export const Visualizer = memo(function Visualizer({ variant = 'bars', bars = 56
  // display:none is not a paint, but the old timer went on fetching a spectrum and clearing a 1×1
  // canvas. The observer catches the responsive side panel and any future hidden host.
  let onScreen = true
- // Hidden windows and a paused, idle visualiser stop the timer instead of firing an empty frame.
+ let overlayOpen = document.body.classList.contains('lyrics-full-open')
+ // Hidden windows, the cinema overlay and a paused, idle visualiser stop the timer instead of
+ // firing an empty frame. The overlay is opaque, so drawing beneath it is wasted CPU.
  let looping = false
  let gradient: CanvasGradient | null = null
  let gradientKey = ''
@@ -72,11 +74,20 @@ export const Visualizer = memo(function Visualizer({ variant = 'bars', bars = 56
  else stop()
  }
  document.addEventListener('visibilitychange', onVisibility)
+ const overlayObserver = new MutationObserver(() => {
+   const covered = document.body.classList.contains('lyrics-full-open')
+   if (covered === overlayOpen) return
+   overlayOpen = covered
+   lastDraw = 0
+   if (covered) stop()
+   else if (!idle) { sleeping = false; wake() }
+ })
+ overlayObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] })
 
     const render = (time: number) => {
       // Timer-driven, not rAF: nothing here needs to be synced to the 60 Hz compositor,
  // Hidden windows and a paused visualiser stop the timer instead of firing empty frames.
- sleeping = idle || !visible || !onScreen
+ sleeping = idle || !visible || !onScreen || overlayOpen
  if (sleeping) { looping = false; return }
  timer = window.setTimeout(() => render(performance.now()), STEP_MS)
  if (time - lastDraw < STEP_MS) return
@@ -173,7 +184,7 @@ export const Visualizer = memo(function Visualizer({ variant = 'bars', bars = 56
     }
 
  const wake = () => {
- if (looping || sleeping || !visible || !onScreen) return
+ if (looping || sleeping || !visible || !onScreen || overlayOpen) return
  looping = true
  render(performance.now())
  }
@@ -192,6 +203,7 @@ export const Visualizer = memo(function Visualizer({ variant = 'bars', bars = 56
       window.clearTimeout(timer)
       observer.disconnect()
  intersection.disconnect()
+      overlayObserver.disconnect()
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [bars, variant, idle])
