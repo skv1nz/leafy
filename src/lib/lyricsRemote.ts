@@ -293,13 +293,27 @@ function cacheKey(artist: string, title: string): string {
   return (artist + '::' + title).toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
+// Some providers (Textyl in particular) return verses out of order. activeLineIndex searches by
+// timestamp, so an unsorted list silently leaves the lyrics without a highlight. Normalize once
+// before the result reaches either cache; old cached entries are repaired on read as well.
+function chronological(result: LyricsResult): LyricsResult {
+  for (let index = 1; index < result.lines.length; index += 1) {
+    if (result.lines[index].time < result.lines[index - 1].time) {
+      return { ...result, lines: [...result.lines].sort((a, b) => a.time - b.time) }
+    }
+  }
+  return result
+}
+
 export async function fetchLyrics(artist: string, title: string, duration = 0): Promise<LyricsResult | null> {
   const key = cacheKey(artist, title)
   if (memory.has(key)) return memory.get(key) ?? null
   const stored = loadStore()[key]
   if (stored && stored.lines.length > 0) {
-    memory.set(key, stored)
-    return stored
+    const normalized = chronological(stored)
+    if (normalized !== stored) saveStore(key, normalized)
+    memory.set(key, normalized)
+    return normalized
   }
 
   const candidates = titleCandidates(title, artist)
@@ -308,9 +322,10 @@ export async function fetchLyrics(artist: string, title: string, duration = 0): 
       try {
         const result = await provider(candidate.title, candidate.artist, duration)
         if (result) {
-          memory.set(key, result)
-          saveStore(key, result)
-          return result
+          const normalized = chronological(result)
+          memory.set(key, normalized)
+          saveStore(key, normalized)
+          return normalized
         }
       } catch { /* next provider */ }
     }

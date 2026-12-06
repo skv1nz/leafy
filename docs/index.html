@@ -110,15 +110,15 @@ header, main, footer { position:relative; z-index:1; }
 <header class="wrap nav">
 <a class="brand" href="#top"><img src="icon.png" alt="Логотип Leefy" /> Leefy</a>
 <nav class="nav__links"><a href="#features">Возможности</a><a href="#tree">Древо музыки</a><a href="#recap">Итоги года</a><a href="#tray">Трей</a><a href="#shots">Скриншоты</a><a href="#updates">Обновления</a></nav>
-<a class="nav__cta" href="downloads/Leefy-0.2.5-win-x64.zip" download>Скачать</a>
+<a class="nav__cta" href="downloads/Leefy-0.2.6-win-x64.zip" download>Скачать</a>
 </header>
 <main id="top">
 <section class="wrap hero">
 <span class="eyebrow"><i></i> Музыка, которая растёт вместе с тобой</span>
-<div class="new">0.2.5 · фон из обложки</div>
+<div class="new">0.2.6 · очередь и +fps</div>
 <h1>Один поиск.<br><em>Четыре</em> каталога.</h1>
 <p class="lead">Leefy — спокойный настольный плеер для Windows. Ищет сразу в SoundCloud, YouTube Music, Spotify и Яндекс Музыке, сам выбирает источник, где трек действительно играет, и собирает личную волну из того, что ты слушаешь.</p>
-<div class="actions"><a class="btn btn--primary" href="downloads/Leefy-0.2.5-win-x64.zip" download>Скачать для Windows →</a><a class="btn btn--ghost" href="#features">Что внутри</a></div>
+<div class="actions"><a class="btn btn--primary" href="downloads/Leefy-0.2.6-win-x64.zip" download>Скачать для Windows →</a><a class="btn btn--ghost" href="#features">Что внутри</a></div>
 <div class="hero__meta"><span><b>4</b> каталога в поиске</span><span><b>10</b> полос эквалайзера</span><span><b>0</b> подписок</span></div>
 <p class="note">Портативная сборка. Без установки и без аккаунта для базового поиска. Spotify и Яндекс Музыка подключаются в настройках, если нужен их каталог.</p>
 <div class="visual" aria-label="Интерфейс Leefy">
@@ -183,7 +183,7 @@ header, main, footer { position:relative; z-index:1; }
 <div class="section__head"><h2>Как это выглядит</h2><p>Настоящие экраны приложения, а не нарисованные макеты. Обложка трека перекрашивает весь интерфейс.</p></div>
 <div class="gallery">
 <figure class="shot shot--wide"><img src="app.jpg" width="1600" height="1000" loading="lazy" alt="«Древо музыки»: обложка, настроение, характер и жанры" /><figcaption><b>Древо музыки</b>Настроение, характер, жанр и личная статистика — на одном экране.</figcaption></figure>
-<figure class="shot"><img src="player.jpg" width="1600" height="1000" loading="lazy" alt="Полноэкранный плеер Leefy: обложка трека стала размытым фоном, справа синхронный текст" /><figcaption><b>Полноэкранный плеер</b>Обложка становится фоном, а текст подсвечивается вместе с треком.</figcaption></figure>
+<figure class="shot"><img src="player.jpg?v=026" width="1600" height="1000" loading="lazy" alt="Полноэкранный плеер Leefy: обложка трека стала размытым фоном, справа синхронный текст" /><figcaption><b>Полноэкранный плеер</b>Обложка становится фоном, а текст подсвечивается вместе с треком.</figcaption></figure>
 <figure class="shot"><img src="equalizer.jpg" width="1600" height="1000" loading="lazy" alt="10-полосный эквалайзер Leefy с пресетами" /><figcaption><b>Эквалайзер</b>Десять полос, пресеты, предусиление и спектр в реальном времени.</figcaption></figure>
 </div>
 </section>
@@ -192,11 +192,12 @@ header, main, footer { position:relative; z-index:1; }
 <div class="steps"><div class="step"><b>01</b><h3>Скачай сборку</h3><p>Windows-архив лежит на этой странице. Распакуй в любую папку — установщик не нужен. Новые версии Leefy скачает и поставит сам.</p></div><div class="step"><b>02</b><h3>Найди музыку</h3><p>Введи трек или исполнителя. Для Spotify и Яндекс Музыки можно добавить ключи в настройках, SoundCloud и YouTube работают сразу.</p></div><div class="step"><b>03</b><h3>Включи свою волну</h3><p>Слушай, лайкай и возвращайся в «Древо музыки»: оно будет расти вместе с твоей историей.</p></div></div>
 </section>
 <section class="wrap section" id="updates">
-<div class="section__head"><h2>0.2.5.<br><em>Обложка — это фон.</em></h2><p>Полноэкранный текст теперь живёт внутри обложки: размытая картинка трека, его цвет и тёмное стекло поверх — без потери читаемости строк.</p></div>
+<div class="section__head"><h2>0.2.6.<br><em>Кино без пауз.</em></h2><p>Полноэкранный плеер стал ближе к обычному: очередь, скачивание и время — поверх кино, а не вместо него. Освободившиеся кадры ушли в плавность, а текст больше не теряет подсветку, если строки пришли не по порядку.</p></div>
 <div class="features">
-<article class="card card--accent"><div class="card__icon">◍</div><h3>Кино из обложки</h3><p>При открытии текста Leefy подставляет размытую обложку текущего трека и окрашивает акценты в её палитру. Фон не анимируется, поэтому картинка не отнимает кадры у плавности.</p></article>
-<article class="card"><div class="card__icon">F</div><h3>Одна клавиша до кино</h3><p><b>F</b> открывает и закрывает полноэкранный плеер из любого места интерфейса. Клик по обложке ставит трек на паузу или продолжает его, а <b>Esc</b> возвращает в окно.</p></article>
-<article class="card"><div class="card__icon">◌</div><h3>Тише к процессору</h3><p>Пока открыт полный экран, невидимые слои фона и погоды останавливаются. Часы текста не тикают на паузе и в неактивном окне; визуализатор корректно просыпается после возврата.</p></article>
+<article class="card card--accent"><div class="card__icon">≡</div><h3>Очередь на виду</h3><p>Кнопка в полноэкранном плеере показывает, сколько треков ждёт следом. Открой список, выбери любой трек или очисти очередь — кино останется на месте.</p></article>
+<article class="card"><div class="card__icon">↓</div><h3>Скачать из кино</h3><p>Тот же лист загрузки с форматами и метаданными открывается прямо над текстом. <b>Esc</b> закрывает только его, а не весь плеер.</p></article>
+<article class="card"><div class="card__icon">◷</div><h3>Время — по клику</h3><p>Нажми на время, чтобы переключить прошедшее и оставшееся. Ползунок остаётся на месте и ведёт к нужной секунде.</p></article>
+<article class="card"><div class="card__icon">◌</div><h3>Кадры — музыке</h3><p>Часы прогресса больше не перерисовывают обложку и текст. Скрытый плеер не рисует ползунок, погода замирает на паузе. На стенде полноэкранный режим держит около <b>180 fps</b>.</p></article>
 </div>
 <div class="quote" style="margin-top:24px"><p>«Leefy не пытается быть стримингом. Это плеер, который уважает твою библиотеку, твой вкус и твой процессор».</p><span>Обновления приходят с сайта Leefy. Приложение само скачивает новую версию и ставит её после перезапуска; GitHub остаётся зеркалом исходников.</span></div>
 </section>

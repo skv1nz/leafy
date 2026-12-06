@@ -161,7 +161,13 @@ function SeekBar({ playing, total, onSeek, label, readPosition }: SeekBarProps) 
     // rAF keeps Chromium building a full frame sixty times a second for a moving slider. Behind
     // another window nobody watches the thumb move, so the clock stops and repaints on focus.
     if (!focused) return
-    const timer = window.setInterval(paint, 260)
+    // The footer is invisible behind the cinema overlay. Do not write its slider and labels
+    // four times a second while nobody can see them; the first tick after closing repaints.
+    const tick = () => {
+      if (document.body.classList.contains('lyrics-full-open')) return
+      paint()
+    }
+    const timer = window.setInterval(tick, 260)
     return () => window.clearInterval(timer)
   }, [playing, total, focused])
 

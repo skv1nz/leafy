@@ -1,6 +1,6 @@
 /* Download sheet and offline cache controls. */
 
-.sheet--download { z-index: 80; }
+.sheet--download { z-index: 160; }
 .sheet--download .sheet__panel { width: min(560px, 100%); }
 .dl { padding-bottom: 18px; }
 .dl__heading { min-width: 0; }

@@ -21,7 +21,7 @@ import { primaryArtist } from '../lib/credits'
 import { Visualizer } from './Visualizer'
 import {
   IconSpark, IconSliders, IconExpand, IconClose, IconNext, IconPause, IconPlay, IconPrev,
-  IconRepeat, IconShuffle, IconVolume,
+  IconRepeat, IconShuffle, IconVolume, IconQueue,
 } from './Icons'
 import { useWindowFocus } from '../lib/useFocus'
 
@@ -157,6 +157,58 @@ function LyricsLines({ lines, activeIndex, onSeek, className = 'lyrics', positio
   )
 }
 
+/**
+ * The transport clock is the only thing that changes four times a second. Keeping it in a child
+ * means the artwork, the lyric buttons and the queue do not reconcile on every tick.
+ */
+function FullProgress({ track, total, playing, onSeek }: { track: Track; total: number; playing: boolean; onSeek: (time: number) => void }) {
+  const { t } = useStore()
+  const focused = useWindowFocus()
+  const [position, setPosition] = useState(0)
+  const [remaining, setRemaining] = useState(false)
+
+  useEffect(() => {
+    const read = () => setPosition(track.source === 'youtube' ? ytPosition() : engine.position())
+    read()
+    if (!playing) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden && focused) read()
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [track.id, track.source, playing, focused])
+
+  const shown = Math.max(0, Math.min(position, total || position))
+  const label = remaining ? t('now.showElapsed') : t('now.showRemaining')
+
+  return (
+    <div className="lyrics-full__progress">
+      <button
+        type="button"
+        className="lyrics-full__time lyrics-full__time--toggle"
+        onClick={() => setRemaining((value) => !value)}
+        aria-label={label}
+        title={label}
+      >
+        {remaining ? `-${formatTime(Math.max(0, total - shown))}` : formatTime(shown)}
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={Math.max(1, Math.round(total))}
+        step={1}
+        value={Math.round(shown)}
+        onChange={(event) => {
+          const value = Number(event.target.value)
+          setPosition(value)
+          onSeek(value)
+        }}
+        aria-label={t('common.track')}
+      />
+      <span className="lyrics-full__time">{formatTime(total)}</span>
+    </div>
+  )
+}
+
 type LyricsFullProps = {
   track: Track
   lines: LyricLine[]
@@ -174,9 +226,17 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
   const {
     t, playing, loading, duration, togglePlay, next, prev, seek, volume, setVolume,
     shuffle, toggleShuffle, smartShuffle, toggleSmartShuffle, repeat, cycleRepeat, locale, palette, theme,
+    queue, playOrder, playFromQueue, clearQueue,
   } = useStore()
-  const [position, setPosition] = useState(0)
-  const focused = useWindowFocus()
+  const [queueOpen, setQueueOpen] = useState(false)
+  const upcoming = useMemo(() => {
+    const order = playOrder.length > 0 ? playOrder : queue
+    const index = order.findIndex((item) => item.id === track.id)
+    if (index < 0) return order.filter((item) => item.id !== track.id)
+    return repeat === 'all'
+      ? [...order.slice(index + 1), ...order.slice(0, index)]
+      : order.slice(index + 1)
+  }, [queue, playOrder, repeat, track.id])
   const art = useMemo(() => artworkFor(track), [track.seed, track.artworkUrl])
   // Without a lyric line the side panel would be a tall empty column, so the artwork is allowed
   // to take the whole width instead of leaving half the window blank.
@@ -196,24 +256,19 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
     return () => document.body.classList.remove('lyrics-full-open')
   }, [])
 
-  // The overlay is the only place that needs a live clock at this size; a quarter-second tick
-  // is cheap and stops as soon as the window is closed or the music is paused.
+  // Escape belongs to the queue while it is open; only the next Escape leaves the cinema.
   useEffect(() => {
-    const read = () => setPosition(track.source === 'youtube' ? ytPosition() : engine.position())
-    read()
-    if (!playing) return
-    const timer = window.setInterval(() => {
-      if (!document.hidden && focused) read()
-    }, 250)
-    return () => window.clearInterval(timer)
-  }, [track.id, track.source, playing, focused])
+    if (!queueOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setQueueOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [queueOpen])
 
   const total = duration > 0 ? duration : track.duration
-  const shown = Math.max(0, Math.min(position, total || position))
-  const selectPosition = (value: number) => {
-    setPosition(value)
-    seek(value)
-  }
 
   return createPortal(
     <div className={`lyrics-full${hasText ? '' : ' lyrics-full--solo'}`} role="dialog" aria-modal="true" aria-label={`${track.title} — ${track.artist}`} style={overlayStyle}>
@@ -232,19 +287,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
           <h2 className="lyrics-full__title">{track.title}</h2>
           <span className="lyrics-full__artist">{track.artist}<FeaturedCredit track={track} className="lyrics-full__feat" /></span>
 
-          <div className="lyrics-full__progress">
-            <span className="lyrics-full__time">{formatTime(shown)}</span>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(1, Math.round(total))}
-              step={1}
-              value={Math.round(shown)}
-              onChange={(event) => selectPosition(Number(event.target.value))}
-              aria-label={t('common.track')}
-            />
-            <span className="lyrics-full__time">{formatTime(total)}</span>
-          </div>
+          <FullProgress track={track} total={total} playing={playing} onSeek={onSeek} />
 
           <div className="lyrics-full__controls">
             <button className={`iconbtn${shuffle ? ' is-on' : ''}`} onClick={toggleShuffle} aria-label={t('player.shuffle')} aria-pressed={shuffle}>
@@ -278,6 +321,26 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
               />
             </div>
             <LikeButton trackId={track.id} track={track} size={20} />
+            <button
+              type="button"
+              className={`iconbtn lyrics-full__tool${queueOpen ? ' is-on' : ''}`}
+              onClick={() => setQueueOpen((open) => !open)}
+              aria-label={t('player.queue')}
+              aria-expanded={queueOpen}
+              title={t('player.queue')}
+            >
+              <IconQueue size={18} />
+              {upcoming.length > 0 && <span className="lyrics-full__badge">{upcoming.length > 99 ? '99+' : upcoming.length}</span>}
+            </button>
+            <button
+              type="button"
+              className="iconbtn lyrics-full__tool"
+              onClick={() => { setQueueOpen(false); openDownload(track) }}
+              aria-label={t('download.title')}
+              title={t('download.title')}
+            >
+              <IconDownload size={18} />
+            </button>
             {source && <span className="lyrics__source">{source}</span>}
             <span className="lyrics-full__played">
               {formatCount(track.monthlyListeners, locale)} {t('now.listenersWord')}
@@ -293,9 +356,52 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
               {status === 'loading' ? t('now.lyricsLoading') : empty}
             </p>
           ) : (
-            <LyricsLines lines={lines} activeIndex={activeIndex} onSeek={onSeek} className="lyrics lyrics--full" position={position} playing={playing} />
+            <LyricsLines lines={lines} activeIndex={activeIndex} onSeek={onSeek} className="lyrics lyrics--full" playing={playing} />
           )}
         </div>
+      )}
+      {queueOpen && (
+        <>
+          <div className="lyrics-full__queue-scrim" onClick={() => setQueueOpen(false)} aria-hidden="true" />
+          <aside className="lyrics-full__queue" role="dialog" aria-modal="false" aria-label={t('player.queue')}>
+            <header className="lyrics-full__queue-head">
+              <div>
+                <h2 className="lyrics-full__queue-title">{t('player.queue')}</h2>
+                {upcoming.length > 0 && <span className="lyrics-full__queue-hint">{t('queue.hint')}</span>}
+              </div>
+              <button type="button" className="iconbtn" onClick={() => setQueueOpen(false)} aria-label={t('common.close')}>
+                <IconClose size={18} />
+              </button>
+            </header>
+            <div className="lyrics-full__queue-list">
+              {upcoming.length === 0 ? (
+                <p className="lyrics-full__queue-empty">{t('queue.empty')}</p>
+              ) : upcoming.map((item, index) => (
+                <button
+                  type="button"
+                  key={`${item.id}-${index}`}
+                  className="lyrics-full__queue-row"
+                  onClick={() => {
+                    playFromQueue(item)
+                    setQueueOpen(false)
+                  }}
+                >
+                  <span className="lyrics-full__queue-index">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="lyrics-full__queue-copy">
+                    <strong>{item.title}</strong>
+                    <em>{item.artist}</em>
+                  </span>
+                  <span className="lyrics-full__queue-time">{formatTime(item.duration)}</span>
+                </button>
+              ))}
+            </div>
+            {upcoming.length > 0 && (
+              <footer className="lyrics-full__queue-foot">
+                <button type="button" className="textbtn" onClick={() => { clearQueue(); setQueueOpen(false) }}>{t('queue.clear')}</button>
+              </footer>
+            )}
+          </aside>
+        </>
       )}
     </div>,
     document.body,
@@ -349,7 +455,12 @@ export function NowPlaying() {
     // The in-app overlay is not the same thing as a borderless window: entering native full
     // screen removes the Windows title bar, and the close button is the visible way back.
     void window.leefy?.fullscreen?.(true)
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setFull(false) }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      // Sheets live above the cinema; their own Escape handler closes them first.
+      if (document.querySelector('.lyrics-full__queue, .sheet--download')) return
+      setFull(false)
+    }
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)

@@ -194,7 +194,7 @@ export function Background({ palette, playing = false, theme = DEFAULT_THEME }: 
       <div className="bg-vignette" aria-hidden="true" />
       <div className="bg-grain" aria-hidden="true" />
  {theme.weather !== 'off' && theme.weatherLevel > 0 && (
- <Weather kind={theme.weather} level={theme.weatherLevel} active={focused} />
+ <Weather kind={theme.weather} level={theme.weatherLevel} active={playing && focused} />
  )}
     </>
   )

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useStore } from '../state/store'
 import type { Track } from '../data/types'
 import { SOURCE_META } from '../data/types'
@@ -127,7 +128,9 @@ export function DownloadDialog() {
     }
   }
 
-  return (
+  // Portalled past .app: that container owns a stacking context, so a fixed sheet inside it
+  // cannot paint above the full-screen lyrics portal no matter what z-index it asks for.
+  return createPortal(
     <div className="sheet sheet--download" role="dialog" aria-modal="true" aria-label={t('download.title')} onClick={() => { if (!busy) close() }}>
       <div className="sheet__panel dl" onClick={(event) => event.stopPropagation()}>
         <div className="sheet__head">
@@ -217,6 +220,7 @@ export function DownloadDialog() {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
