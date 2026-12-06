@@ -4,7 +4,7 @@
 YouTube Music, Spotify и Яндекс Музыке, живое «Древо музыки», пульт в трее, текст в такт,
 10-полосный эквалайзер и Discord Rich Presence.
 
-[Сайт](https://skv1nz.github.io/leefy/) · [Скачать](https://github.com/skv1nz/leefy/releases/download/v0.2.2/Leefy-0.2.2-win-x64.zip) · [Все релизы](https://github.com/skv1nz/leefy/releases)
+[Сайт](https://skv1nz.github.io/leefy/) · [Скачать](https://github.com/skv1nz/leefy/releases/download/v0.2.3/Leefy-0.2.3-win-x64.zip) · [Все релизы](https://github.com/skv1nz/leefy/releases)
 
 ![Древо музыки в Leefy](docs/app.jpg)
 
