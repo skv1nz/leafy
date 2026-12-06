@@ -27,14 +27,7 @@ export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre 
   const genre = GENRE_LABELS[track.genre as GenreKey]?.[locale] ?? track.genre
   const listeners = track.monthlyListeners
 
-  const streamable = track.source === 'soundcloud' || track.source === 'youtube'
-  const externalOnly = track.source !== 'leefy' && !streamable && !track.previewUrl
-
   const activate = () => {
-    if (externalOnly) {
-      if (track.externalUrl) window.open(track.externalUrl, '_blank', 'noreferrer')
-      return
-    }
     if (isCurrent) togglePlay()
     else playTrack(track, queue)
   }

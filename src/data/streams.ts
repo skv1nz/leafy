@@ -21,9 +21,6 @@ export type StreamPolicy = {
 export const DEFAULT_STREAM_POLICY: StreamPolicy = { youtube: true, previews: true }
 export type StreamOptions = { policy?: StreamPolicy }
 
-/** Filled in when the only full-length answer is a link the default browser should open. */
-export type VariantOutcome = { external?: Track }
-
 const previewCache = new Map<string, Track | undefined>()
 const youtubeCache = new Map<string, Track | undefined>()
 
@@ -53,11 +50,7 @@ export async function* playableVariants(
   track: Track,
   credentials: StreamCredentials,
   { policy = DEFAULT_STREAM_POLICY }: StreamOptions = {},
- outcome: VariantOutcome = {},
- ): AsyncGenerator<Track> {
- // A platform page is a useful last resort when every stream refuses. It is replaced by a
- // full-length SoundCloud or YouTube link below when one is found.
- if (track.externalUrl) outcome.external = track
+  ): AsyncGenerator<Track> {
  // Cached original bytes win over every network request: instant start and offline playback.
  const cached = await getCachedUrl(track.id).catch(() => undefined)
  if (cached) {
@@ -111,10 +104,7 @@ export async function* playableVariants(
  // look-up, because that link is the only honest alternative to a preview.
  if (!isYoutubeRow) {
  const video = await findYouTubeMatch(track)
- if (video) {
- outcome.external = video
- if (policy.youtube) yield video
- }
+ if (video && policy.youtube) yield video
  }
  if (!policy.previews) return
 

@@ -286,16 +286,10 @@ let ytVideoId = ''
 let ytVolume = 0.78
 
 function ytBounds() {
-  if (!ytHost || ytHost.isDestroyed()) return { width: 480, height: 300 }
-  const b = ytHost.getBounds()
-  const width = 240
-  const height = 135
-  return {
-    x: Math.round(b.x + b.width - width - 28),
-    y: Math.round(b.y + b.height - height - 28),
-    width,
-    height,
-  }
+  // The player is audio-only for the listener. Park it far outside every monitor: even if a
+  // Windows theme briefly paints the window before transparency is applied, there is nothing
+  // on screen to see.
+  return { x: -32000, y: -32000, width: 240, height: 135 }
 }
 
 const YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -306,6 +300,11 @@ function ensureYouTubeWindow() {
     ...ytBounds(),
  show: false,
  skipTaskbar: true,
+    // An owned, non-focusable tool window never appears in Alt+Tab or steals focus from the
+    // player. It still counts as visible to YouTube, which is what keeps the audio playing.
+    type: 'toolbar',
+    parent: ytHost && !ytHost.isDestroyed() ? ytHost : undefined,
+    focusable: false,
     title: 'Leefy · YouTube',
     icon: ICON,
     backgroundColor: '#000000',
@@ -318,6 +317,7 @@ function ensureYouTubeWindow() {
  // YouTube keeps its player asleep while the window is hidden. A transparent window still
  // counts as visible to the page, so playback starts at once and nothing flashes.
  ytWindow.setOpacity(0)
+  ytWindow.setIgnoreMouseEvents(true)
   ytWindow.webContents.setUserAgent(YT_UA)
  ytWindow.webContents.on('did-finish-load', () => { void ytWindow?.webContents.insertCSS('video{display:none!important}') })
 ytWindow.webContents.on('dom-ready', () => {
@@ -362,10 +362,10 @@ ytWindow.webContents.on('dom-ready', () => {
  apply()
 })()`).catch(() => undefined)
 })
-  ytWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) shell.openExternal(url)
-    return { action: 'deny' }
-  })
+  // The hidden player is not a browsing surface. YouTube occasionally asks for a popup
+  // (consent, sign-in, an ad); opening that in the user's browser would look like Leefy is
+  // launching YouTube Music on its own, so every popup is simply refused.
+  ytWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   // The video id is tied to the window that loaded it: after the user closes the window,
 // reopening the same track must load the page again instead of reusing the old id.
  ytWindow.on('closed', ((closed) => () => { if (ytWindow === closed) { ytWindow = null; ytVideoId = '' } })(ytWindow))
@@ -415,9 +415,10 @@ async function openYouTube(videoId, volume) {
  }, 300)
   }
   if (ytHost && !ytHost.isDestroyed()) win.setBounds(ytBounds())
- if (!win.isVisible()) win.showInactive()
- win.setOpacity(0)
-  if (win.isVisible()) win.focus()
+  // showInactive keeps the transparent player alive without taking focus. Calling focus() here
+  // used to make the hidden YouTube window jump to the foreground on some Windows setups.
+  if (!win.isVisible()) win.showInactive()
+  win.setOpacity(0)
 }
 
 function youtubeCommand(command, payload) {

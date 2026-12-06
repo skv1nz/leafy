@@ -13,7 +13,7 @@ import { artworkFor, sampleRemotePalette } from '../lib/artwork'
 import { prefetchMedia } from '../lib/media'
 import { clearSearchSnapshot, readSearchSnapshot } from '../lib/searchSession'
 import { findSoundcloudFullTrack, getSoundcloudClientId, resolveSoundcloudStream } from '../sources/soundcloud'
-import { playableVariants, type StreamPolicy, type VariantOutcome } from '../data/streams'
+import { playableVariants, type StreamPolicy } from '../data/streams'
 import { resetYtClock, setYtClock, ytClock, ytPosition } from '../lib/ytClock'
 import type { Palette } from '../lib/color'
 import { DEFAULT_THEME, normalizeTheme, type Theme } from '../lib/theme'
@@ -745,13 +745,11 @@ useEffect(() => {
       // A cached candidate failed, but the record is dropped only after a live source proves
       // playable. If the network is down as well, the offline copy is all the listener has.
       let cacheFailure = false
- // Filled in when the generator found only a full-length link outside the app.
- const outcome: VariantOutcome = {}
       // Every variant is a different place the same song can come from: this track's SoundCloud
       // upload, another upload of the same recording, a full-length YouTube Music video, then
       // previews. The next candidate is requested only when the previous one cannot make a sound,
       // so a healthy track still costs exactly the same requests it did before.
-      for await (const candidate of playableVariants(track, credentialsRef.current, { policy: policyRef.current }, outcome)) {
+      for await (const candidate of playableVariants(track, credentialsRef.current, { policy: policyRef.current })) {
         if (candidate.source === 'youtube' && !candidate.previewUrl) {
           // YouTube plays in its own window, so there is no audio element here to prepare; the
           // player bar follows that window's clock through ytClock instead of the engine.
@@ -842,16 +840,10 @@ useEffect(() => {
         }
       }
       if (!played) {
- // Previews are off and only YouTube has the whole song: hand the listener the real link
- // instead of a teaser or a dead row.
- const link = outcome.external?.externalUrl
- if (link) {
- setPlayError(null)
- window.open(link, '_blank', 'noopener')
- return
- }
- throw lastError ?? new Error(`no stream for ${track.id}`)
- }
+        // Never send the listener to a source site behind their back. An external window steals
+        // focus from the player and is exactly the kind of interruption the app exists to avoid.
+        throw lastError ?? new Error(`no stream for ${track.id}`)
+      }
       // Warm the next song's stream while this one plays: skipping then starts almost instantly.
  const order = orderRef.current
  const index = order.findIndex((item) => item.id === track.id)
