@@ -311,7 +311,7 @@ const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.du
               <span className="player__title">{current.title}</span>
               {loading ? (
                 <span className="player__artist">{t('player.preparing')}</span>
-              ) : playError ? (
+              ) : playError && playError === currentId ? (
                 <span className="player__artist player__artist--warn">{t('player.noStream')}</span>
               ) : (
                 <div className="player__meta">

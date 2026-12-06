@@ -3,7 +3,7 @@ import {
 } from 'react'
 import { engine } from '../audio/engine'
 import { scheduleAutoCache } from '../audio/download'
-import { primeOfflineCache } from '../audio/offline'
+import { primeOfflineCache, removeCachedRecord } from '../audio/offline'
 import { EQ_BANDS } from '../audio/eq'
 import { CATALOG, trackById as catalogTrack } from '../data/catalog'
 import { knownTracks as mergeTracks } from '../data/artists'
@@ -717,6 +717,9 @@ useEffect(() => {
  setPlayOrder(fallback)
  }
     setCurrent(track)
+    // The previous song's failure is not this song's failure. Clear it as soon as the new
+    // request owns the player; a real failure below will set it again.
+    setPlayError(null)
     setPalette(artworkFor(track).palette)
     if (track.artworkUrl) {
       void sampleRemotePalette(track.artworkUrl).then((sampled) => {
@@ -739,6 +742,9 @@ useEffect(() => {
     try {
       let lastError: unknown = null
       let played = false
+      // A cached candidate failed, but the record is dropped only after a live source proves
+      // playable. If the network is down as well, the offline copy is all the listener has.
+      let cacheFailure = false
  // Filled in when the generator found only a full-length link outside the app.
  const outcome: VariantOutcome = {}
       // Every variant is a different place the same song can come from: this track's SoundCloud
@@ -790,8 +796,13 @@ useEffect(() => {
           setPlaying(true)
           setPlayError(null)
           failedRef.current = null
+          if (cacheFailure) {
+            cacheFailure = false
+            await removeCachedRecord(track.id).catch(() => undefined)
+          }
           break
         }
+        const fromCache = Boolean((candidate as Track & { cacheHit?: boolean }).cacheHit)
         try {
           if (request !== playRequestRef.current) return
           await engine.prepare(candidate)
@@ -811,6 +822,12 @@ useEffect(() => {
           setPlaying(true)
           setPlayError(null)
           failedRef.current = null
+          if (cacheFailure) {
+            cacheFailure = false
+            // The live source works, so the unplayable bytes must go before the automatic cache
+            // writes a fresh copy of this track.
+            await removeCachedRecord(track.id).catch(() => undefined)
+          }
           const cache = persistedRef.current
           if (cache.cachePlayed && candidate.source !== 'leefy' && candidate.previewUrl) {
             scheduleAutoCache(track, candidate.previewUrl, cache.cacheLimitMb * 1024 * 1024, candidate.hls)
@@ -818,6 +835,7 @@ useEffect(() => {
           break
         } catch (error) {
           lastError = error
+          if (fromCache) cacheFailure = true
           // Only the request the user is waiting for may stop the engine: an older one stopping it
           // here would silence the track that replaced it.
           if (request === playRequestRef.current) engine.stop()
@@ -1159,10 +1177,18 @@ useEffect(() => {
       void playAt(track)
     } else {
       void engine.resume(track)
- .then(() => {
- setPlaying(true)
- })
-        .catch(() => { setPlaying(false); setPlayError(track.id) })
+        .then(() => {
+          setPlaying(true)
+        })
+        .catch(() => {
+          setPlaying(false)
+          // The element may point at a blob URL that was revoked or trimmed while the track
+          // was paused. Do not turn that into "no stream": resolve the track again from the
+          // cache or the network and let the normal fallback chain decide.
+          failedRef.current = track.id
+          setPlayError(null)
+          void playAt(track)
+        })
     }
 }, [playAt, playing])
 

@@ -73,13 +73,19 @@ export async function resolveSoundcloudStream(trackId: string, clientId: string)
       url: `https://api-v2.soundcloud.com/tracks/${encodeURIComponent(trackId)}?client_id=${encodeURIComponent(clientId)}`,
     })
     const list = payload.media?.transcodings ?? []
-    const progressive = list.find((item) => item.format?.protocol === 'progressive') ?? list[0]
-    if (!progressive?.url) return undefined
+    // SoundCloud increasingly serves newer uploads only as SAMPLE-AES (FairPlay) HLS. hls.js has
+    // no key-delivery path for those, so play() stayed pending until the engine gave up and the
+    // listener saw a dead row. A progressive stream wins; a plain (unencrypted) HLS stream is the
+    // next best thing. Encrypted transcodings are skipped so the caller can try another upload,
+    // YouTube or a preview instead of waiting out the timeout.
+    const transcoding = list.find((item) => item.format?.protocol === 'progressive')
+      ?? list.find((item) => item.format?.protocol === 'hls')
+    if (!transcoding?.url) return undefined
     const stream = await httpJson<{ url?: string }>({
-      url: `${progressive.url}${progressive.url.includes('?') ? '&' : '?'}client_id=${encodeURIComponent(clientId)}`,
+      url: `${transcoding.url}${transcoding.url.includes('?') ? '&' : '?'}client_id=${encodeURIComponent(clientId)}`,
     })
     if (!stream.url) return undefined
-    const value = { url: stream.url, hls: /m3u8/i.test(stream.url) || progressive.format?.protocol === 'hls' }
+    const value = { url: stream.url, hls: /m3u8/i.test(stream.url) || transcoding.format?.protocol === 'hls' }
     streamCache.set(`${clientId}:${trackId}`, { value, at: Date.now() })
     return value
   })().finally(() => { streamInflight.delete(`${clientId}:${trackId}`) })

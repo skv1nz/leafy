@@ -61,8 +61,11 @@ export async function* playableVariants(
  // Cached original bytes win over every network request: instant start and offline playback.
  const cached = await getCachedUrl(track.id).catch(() => undefined)
  if (cached) {
- yield { ...track, previewUrl: cached, hls: false }
- return
+ const cachedCandidate: Track & { cacheHit: true } = { ...track, previewUrl: cached, hls: false, cacheHit: true }
+ yield cachedCandidate
+ // If that yield resumes, the cached bytes could not be played (a revoked blob URL or a
+ // damaged record from an older app version). Keep resolving the same track from the network
+ // instead of declaring it unplayable: the cache is an optimization, not a dead end.
  }
  // Leefy Lab tracks are rendered by the synthesiser: there is no remote stream to find.
  if (track.source === 'leefy') {
