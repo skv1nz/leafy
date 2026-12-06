@@ -2925,7 +2925,7 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
  position: fixed; right: 24px; bottom: 98px; z-index: 61;
  display: flex; flex-direction: column;
  width: min(364px, calc(100vw - 24px));
- max-height: min(62vh, 560px);
+ max-height: min(74vh, 620px);
  border: 1px solid var(--line-strong); border-radius: 18px;
  background: var(--surface-solid);
  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.58);
@@ -2937,6 +2937,36 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
  from { opacity: 0; transform: translateY(8px) scale(0.985); }
  to { opacity: 1; transform: none; }
 }
+
+.queue-search {
+ flex: none; display: flex; align-items: center; gap: 7px;
+ margin: 9px 10px 1px; padding: 0 8px; height: 34px;
+ border: 1px solid var(--line); border-radius: 9px;
+ background: rgba(255, 255, 255, 0.028); color: var(--ink-faint);
+ transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.queue-search:focus-within { border-color: color-mix(in srgb, var(--accent) 52%, var(--line)); background: rgba(255, 255, 255, 0.055); color: var(--ink-soft); }
+.queue-search.is-active { border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); }
+.queue-search > svg { flex: none; }
+
+.queue-search input {
+ flex: 1; min-width: 0; height: 100%; padding: 0;
+ border: 0; outline: 0; background: none; color: var(--ink);
+ font: inherit; font-size: 12.5px;
+}
+.queue-search input::placeholder { color: var(--ink-faint); }
+.queue-search input::-webkit-search-cancel-button { display: none; }
+
+.queue-search__count { flex: none; font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+
+.queue-search__clear {
+ flex: none; display: grid; place-items: center; width: 21px; height: 21px;
+ border-radius: 5px; color: var(--ink-faint);
+}
+.queue-search__clear:hover { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+
+.queue-search--wide { margin: 9px 2px 3px; height: 36px; }
 
 .queuepanel__head {
  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
@@ -3016,6 +3046,13 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
 }
 
 .queuepanel__drag:active, .lyrics-full__queue-drag:active { cursor: grabbing; }
+
+.queuepanel__drag:disabled,
+.lyrics-full__queue-drag:disabled,
+.queuepanel__row:hover .queuepanel__drag:disabled,
+.lyrics-full__queue-row:hover .lyrics-full__queue-drag:disabled {
+ opacity: 0.18; cursor: default; background: transparent; color: var(--ink-faint);
+}
 
 .queuepanel__row.is-dragging,
 .lyrics-full__queue-row.is-dragging { opacity: 0.4; }

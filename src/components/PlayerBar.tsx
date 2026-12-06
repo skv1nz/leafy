@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../state/store'
 import { engine } from '../audio/engine'
 import { ytPosition } from '../lib/ytClock'
@@ -14,6 +14,8 @@ import {
  IconMoon, IconKeyboard, IconClose, IconQueue, IconCheck, IconPlaylist, IconGrip,
 } from './Icons'
 import { useQueueReorder } from '../lib/useQueueReorder'
+import { useQueueFilter } from '../lib/useQueueFilter'
+import { QueueSearch } from './QueueSearch'
 
 const SLEEP_CHOICES = [15, 30, 45, 60]
 const RATE_CHOICES = [0.75, 1, 1.25, 1.5, 2]
@@ -265,7 +267,16 @@ const upcoming = currentIndex >= 0
  : order.slice(currentIndex + 1)
   : queue.filter((item) => item.id !== currentId)
 const queuedSeconds = upcoming.reduce((sum, track) => sum + Math.max(0, track.duration || 0), 0)
-const reorder = useQueueReorder(upcoming, currentId, repeat === 'all', moveInQueue)
+// One lookup table keeps filtered rows from re-scanning the full queue per row.
+const queuePositions = useMemo(() => new Map(upcoming.map((track, index) => [track.id, index + 1])), [upcoming])
+const filter = useQueueFilter(upcoming)
+// Reordering while filtered would skip hidden rows; the grip waits for the clear button.
+const reorder = useQueueReorder(filter.shown, currentId, repeat === 'all', moveInQueue, !filter.filtering)
+
+// A closed panel should not remember yesterday's filter.
+useEffect(() => {
+ if (!queueOpen) filter.setQuery('')
+}, [queueOpen, filter.setQuery])
 
  useEffect(() => {
  if (!queueOpen && !sleepOpen && !rateOpen) return
@@ -412,6 +423,17 @@ const reorder = useQueueReorder(upcoming, currentId, repeat === 'all', moveInQue
  ) : null}
  </div>
  </header>
+ {upcoming.length > 0 ? (
+ <QueueSearch
+ value={filter.query}
+ onChange={filter.setQuery}
+ shown={filter.shown.length}
+ total={upcoming.length}
+ label={t('queue.search')}
+ placeholder={t('queue.searchPlaceholder')}
+ clearLabel={t('queue.clearSearch')}
+ />
+ ) : null}
  {current ? (
  <div className="queuepanel__now">
  <Cover track={current} size={40} radius={8} />
@@ -423,16 +445,16 @@ const reorder = useQueueReorder(upcoming, currentId, repeat === 'all', moveInQue
  {playing ? <span className="queuepanel__pulse" aria-hidden="true" /> : null}
  </div>
  ) : null}
- <div className="queuepanel__list">
- {upcoming.map((track, index) => (
+ <div className="queuepanel__list" {...reorder.listProps}>
+ {filter.shown.map((track, index) => (
  <div className={`queuepanel__row${reorder.rowClass(track.id)}`} key={track.id} {...reorder.rowProps(track, index)}>
  <button
  type="button"
  className="queuepanel__drag"
  {...reorder.handleProps(track, index)}
- aria-label={t('queue.reorder')}
- aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
- title={t('queue.reorder')}
+ aria-label={filter.filtering ? t('queue.reorderFiltered') : t('queue.reorder')}
+ aria-keyshortcuts={filter.filtering ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
+ title={filter.filtering ? t('queue.reorderFiltered') : t('queue.reorder')}
  >
  <IconGrip size={13} />
  </button>
@@ -444,7 +466,7 @@ const reorder = useQueueReorder(upcoming, currentId, repeat === 'all', moveInQue
  }}
  title={track.title}
  >
- <span className="queuepanel__index">{index + 1}</span>
+ <span className="queuepanel__index">{queuePositions.get(track.id) ?? index + 1}</span>
  <Cover track={track} size={38} radius={7} />
  <span className="queuepanel__text">
  <strong>{track.title}</strong>
@@ -456,7 +478,7 @@ const reorder = useQueueReorder(upcoming, currentId, repeat === 'all', moveInQue
  className="queuepanel__next"
  aria-label={t('queue.playNext')}
  title={t('queue.playNext')}
- disabled={index === 0}
+ disabled={upcoming[0]?.id === track.id}
  onClick={() => enqueue([track], 'next')}
  >
  <IconNext size={13} />
@@ -471,8 +493,8 @@ const reorder = useQueueReorder(upcoming, currentId, repeat === 'all', moveInQue
  </button>
  </div>
  ))}
- {upcoming.length === 0 ? (
- <p className="queuepanel__empty">{t('queue.empty')}</p>
+ {filter.shown.length === 0 ? (
+ <p className="queuepanel__empty">{filter.filtering ? t('queue.noMatches') : t('queue.empty')}</p>
  ) : null}
  </div>
  {(current || upcoming.length > 0) ? (

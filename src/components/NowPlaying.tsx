@@ -24,6 +24,8 @@ import {
   IconRepeat, IconShuffle, IconVolume, IconQueue, IconGrip,
 } from './Icons'
 import { useQueueReorder } from '../lib/useQueueReorder'
+import { useQueueFilter } from '../lib/useQueueFilter'
+import { QueueSearch } from './QueueSearch'
 import { useWindowFocus } from '../lib/useFocus'
 import { SEEK_EVENT } from '../lib/seek'
 
@@ -273,7 +275,10 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
       ? [...order.slice(index + 1), ...order.slice(0, index)]
       : order.slice(index + 1)
   }, [queue, playOrder, repeat, track.id])
-  const reorder = useQueueReorder(upcoming, track.id, repeat === 'all', moveInQueue)
+  // One lookup table keeps filtered rows from re-scanning the full queue per row.
+  const queuePositions = useMemo(() => new Map(upcoming.map((item, index) => [item.id, index + 1])), [upcoming])
+  const filter = useQueueFilter(upcoming)
+  const reorder = useQueueReorder(filter.shown, track.id, repeat === 'all', moveInQueue, !filter.filtering)
   const art = useMemo(() => artworkFor(track), [track.seed, track.artworkUrl])
   // Without a lyric line the side panel would be a tall empty column, so the artwork is allowed
   // to take the whole width instead of leaving half the window blank.
@@ -410,18 +415,30 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
                 <IconClose size={18} />
               </button>
             </header>
-            <div className="lyrics-full__queue-list">
-              {upcoming.length === 0 ? (
-                <p className="lyrics-full__queue-empty">{t('queue.empty')}</p>
-              ) : upcoming.map((item, index) => (
+            {upcoming.length > 0 && (
+              <QueueSearch
+                wide
+                value={filter.query}
+                onChange={filter.setQuery}
+                shown={filter.shown.length}
+                total={upcoming.length}
+                label={t('queue.search')}
+                placeholder={t('queue.searchPlaceholder')}
+                clearLabel={t('queue.clearSearch')}
+              />
+            )}
+            <div className="lyrics-full__queue-list" {...reorder.listProps}>
+              {filter.shown.length === 0 ? (
+                <p className="lyrics-full__queue-empty">{filter.filtering ? t('queue.noMatches') : t('queue.empty')}</p>
+              ) : filter.shown.map((item, index) => (
                 <div className={`lyrics-full__queue-row${reorder.rowClass(item.id)}`} key={item.id} {...reorder.rowProps(item, index)}>
                   <button
                     type="button"
                     className="lyrics-full__queue-drag"
                     {...reorder.handleProps(item, index)}
-                    aria-label={t('queue.reorder')}
-                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                    title={t('queue.reorder')}
+                    aria-label={filter.filtering ? t('queue.reorderFiltered') : t('queue.reorder')}
+                    aria-keyshortcuts={filter.filtering ? undefined : 'Alt+ArrowUp Alt+ArrowDown'}
+                    title={filter.filtering ? t('queue.reorderFiltered') : t('queue.reorder')}
                   >
                     <IconGrip size={13} />
                   </button>
@@ -433,7 +450,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
                       setQueueOpen(false)
                     }}
                   >
-                    <span className="lyrics-full__queue-index">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="lyrics-full__queue-index">{String(queuePositions.get(item.id) ?? index + 1).padStart(2, '0')}</span>
                     <span className="lyrics-full__queue-copy">
                       <strong>{item.title}</strong>
                       <em>{item.artist}</em>
@@ -445,7 +462,7 @@ function LyricsFull({ track, lines, activeIndex, source, status, empty, onSeek, 
                     className="lyrics-full__queue-pin"
                     aria-label={t('queue.playNext')}
                     title={t('queue.playNext')}
-                    disabled={index === 0}
+                    disabled={upcoming[0]?.id === item.id}
                     onClick={() => enqueue([item], 'next')}
                   >
                     <IconNext size={13} />
