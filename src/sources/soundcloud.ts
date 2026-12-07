@@ -185,6 +185,7 @@ function toTrack(item: SoundcloudTrack): Track {
     album: 'SoundCloud',
     genre,
     tags: ['soundcloud', ...(item.genre ? [item.genre.toLowerCase()] : [])],
+    descriptors: item.genre ? [item.genre] : [],
     source: 'soundcloud',
     seed: `sc-${item.id}`,
     duration: Math.round(item.duration / 1000),

@@ -5,6 +5,7 @@ import { tagLabel } from '../data/tags'
 import { SOURCE_META, type SourceId, type Track } from '../data/types'
 import type { TranslationKey } from '../i18n'
 import { dedupeTracks, searchSources } from '../sources'
+import { guessGenre, hasRealGenre } from '../sources/genre'
 import { buildTaste, buildWave, pickAutoMood, waveQueries, type MoodKey, type WaveMode } from '../lib/wave'
 import { formatCount } from '../lib/format'
 import { Cover } from '../components/Cover'
@@ -89,6 +90,7 @@ export function DiscoverView() {
   const [genreFilter, setGenreFilter] = useState<GenreKey | null>(null)
   const [turn, setTurn] = useState(0)
   const [external, setExternal] = useState<Track[]>([])
+  const [avoided, setAvoided] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pulseRef = useRef<HTMLDivElement | null>(null)
@@ -131,7 +133,12 @@ export function DiscoverView() {
     setLoading(true)
     setError(null)
     void loadWave(key, queryList, ids, credentials)
-      .then((tracks) => { if (seqId !== seq.current) return; setExternal(tracks) })
+      .then((tracks) => {
+        if (seqId !== seq.current) return
+        // Remember what was just shown so the next branch can push it back instead of repeating it.
+        setAvoided([...pool.map((track) => track.id), ...tracks.map((track) => track.id)].slice(-120))
+        setExternal(tracks)
+      })
       .catch((reason) => { if (seqId !== seq.current) return; setError(reason instanceof Error ? reason.message : String(reason)) })
       .finally(() => { if (seqId === seq.current) setLoading(false) })
   }, [genreFilter, activeMood, queries, key, ids, credentials])
@@ -143,7 +150,12 @@ export function DiscoverView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
-  const pool = useMemo(() => dedupeTracks([...knownTracks, ...external]), [knownTracks, external])
+  // Platform rows without a real genre (YouTube says "pop" for everything) are guessed before the
+  // genre filter and the ranking see them, otherwise a filter would drop half of a working wave.
+  const pool = useMemo(() => dedupeTracks([...knownTracks, ...external]).map((track) => {
+    if (hasRealGenre(track)) return track
+    return { ...track, genre: guessGenre(track).genre }
+  }), [knownTracks, external])
   const wave = useMemo(() => buildWave(genreFilter ? pool.filter((track) => track.genre === genreFilter) : pool, taste, {
     mood: activeMood,
     mode,
@@ -151,7 +163,11 @@ export function DiscoverView() {
     history: historyIds,
     turn,
     limit: 30,
-  }), [pool, genreFilter, taste, activeMood, mode, liked, historyIds, turn])
+    plays,
+    // The previous branch stays in the local pool for a while; without this "again" would show
+    // the same songs with a slightly different order.
+    avoid: avoided,
+  }), [pool, genreFilter, taste, activeMood, mode, liked, historyIds, turn, plays, avoided])
 
   const hero: Track | null = wave[0] ?? null
   const rest = hero ? wave.slice(1, 13) : []

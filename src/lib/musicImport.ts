@@ -43,6 +43,10 @@ export class ImportError extends Error {
 const MAX_TRACKS = 300
 const SPOTIFY = /(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?(playlist|album|track)\/([A-Za-z0-9]+))|(?:spotify:(playlist|album|track):([A-Za-z0-9]+))/i
 const YANDEX_PLAYLIST = /music\.yandex\.[a-z]+\/users\/([^/?#]+)\/playlists\/([^/?#]+)/i
+// The share button now produces a link without the owner: /playlists/<uuid>, optionally prefixed
+// with the kind of playlist (lk. liked, ps. user, ch. chart). The old parser only knew the
+// /users/<login>/playlists/<kind> form, which is why a valid share link was called a bad URL.
+const YANDEX_UUID_PLAYLIST = /music\.yandex\.[a-z]+\/playlists\/((?:(?:lk|ps|pl|ch)\.)?[0-9a-fA-F-]{18,})/i
 const YANDEX_ALBUM = /music\.yandex\.[a-z]+\/album\/(\d+)(?:\/track\/(\d+))?/i
 const YANDEX_TRACK = /music\.yandex\.[a-z]+\/track\/(\d+)/i
 const SOUNDCLOUD = /^https?:\/\/(?:www\.|m\.)?soundcloud\.com\//i
@@ -50,7 +54,7 @@ const SOUNDCLOUD = /^https?:\/\/(?:www\.|m\.)?soundcloud\.com\//i
 export function detectPlatform(value: string): ImportPlatform | null {
   const url = value.trim()
   if (SPOTIFY.test(url)) return 'spotify'
-  if (YANDEX_PLAYLIST.test(url) || YANDEX_ALBUM.test(url) || YANDEX_TRACK.test(url)) return 'yandex'
+  if (YANDEX_PLAYLIST.test(url) || YANDEX_UUID_PLAYLIST.test(url) || YANDEX_ALBUM.test(url) || YANDEX_TRACK.test(url)) return 'yandex'
   if (SOUNDCLOUD.test(url)) return 'soundcloud'
   return null
 }
@@ -176,11 +180,41 @@ async function yandexGet(path: string, token: string): Promise<any> {
   })
 }
 
+/** A playlist object from any of the API shapes: {result:{playlist}}, {result:{playlists:[…]}}, {result}. */
+function yandexPlaylist(data: any): any | null {
+  const result = data?.result
+  const playlist = result?.playlist ?? (Array.isArray(result?.playlists) ? result.playlists[0] : result)
+  return playlist && Array.isArray(playlist.tracks) ? playlist : null
+}
+
+/**
+ * Share links carry only the playlist uuid. The web player reads it through
+ * GET /playlist/{uuid}; the response keeps the whole track list and the resume token, so nothing
+ * changes for tracks that cannot be played without one.
+ */
+async function yandexPlaylistByUuid(uuid: string, token: string, url: string): Promise<ImportedCollection> {
+  const data = await yandexGet(`/playlist/${encodeURIComponent(uuid)}?resumeStream=false&richTracks=false`, token)
+  const result = yandexPlaylist(data)
+  if (!result) throw new ImportError('import.empty')
+  const tracks = (result.tracks ?? []).map(yandexTrack).filter(Boolean) as ImportedTrack[]
+  if (!tracks.length) throw new ImportError('import.empty')
+  const owner = cleanText(result.owner?.login, 80)
+  return {
+    platform: 'yandex',
+    kind: 'playlist',
+    title: cleanText(result.title) || (owner ? `Яндекс Музыка — ${owner}` : 'Яндекс Музыка'),
+    url,
+    tracks: tracks.slice(0, MAX_TRACKS),
+  }
+}
+
 async function yandexCollection(url: string, token: string): Promise<ImportedCollection> {
+  const uuidPlaylist = YANDEX_UUID_PLAYLIST.exec(url)
+  if (uuidPlaylist) return yandexPlaylistByUuid(uuidPlaylist[1], token, url)
   const playlist = YANDEX_PLAYLIST.exec(url)
   if (playlist) {
     const data = await yandexGet(`/users/${encodeURIComponent(playlist[1])}/playlists/${encodeURIComponent(playlist[2])}`, token)
-    const result = data?.result?.playlist ?? data?.result
+    const result = yandexPlaylist(data)
     const list = result?.tracks ?? []
     const tracks = list.map(yandexTrack).filter(Boolean) as ImportedTrack[]
     if (!tracks.length) throw new ImportError('import.empty')

@@ -3,13 +3,18 @@ import { useStore } from '../state/store'
 import type { Track } from '../data/types'
 import { TrackRow } from '../components/TrackRow'
 import { Cover } from '../components/Cover'
-import { IconClock, IconClose, IconHeart, IconPlay } from '../components/Icons'
+import { IconClock, IconClose, IconHeart, IconPlay, IconShuffle } from '../components/Icons'
 import { LikeButton } from '../components/LikeButton'
 import { FeaturedCredit } from '../components/FeaturedCredit'
 import { trackCount } from '../i18n'
 import { featuredArtists } from '../lib/credits'
 
 type LibraryTab = 'liked' | 'history'
+
+/** Shuffling a list should not always start with the same song: pick a random entry as its start. */
+function pickRandom<T>(items: T[]): T {
+  return items[Math.floor(Math.random() * items.length)] ?? items[0]
+}
 
 export function LibraryView() {
  const { t, locale, liked, plays, history: recentHistory, clearHistory, playTrack, setView, trackById, knownTracks } = useStore()
@@ -152,10 +157,18 @@ onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); s
  {likedTracks.length} {trackCount(t, locale, likedTracks.length)} · {Math.round(totalDuration / 60)} {t('common.min')}
  </p>
  </div>
- <button className="playbtn playbtn--wide" onClick={() => playTrack(likedTracks[0], likedTracks)}>
- <IconPlay size={17} />
- <span>{t('discover.playAll')}</span>
- </button>
+  {/* Two ways into the same list: in the saved order, or mixed. Both build the queue
+      top-to-bottom, so the next button follows exactly what the header promised. */}
+  <div className="libhead__actions">
+    <button className="playbtn playbtn--wide" onClick={() => playTrack(likedTracks[0], likedTracks, false)}>
+      <IconPlay size={17} />
+      <span>{t('library.playAllOrdered')}</span>
+    </button>
+    <button className="ghostbtn" onClick={() => playTrack(pickRandom(likedTracks), likedTracks, true)}>
+      <IconShuffle size={16} />
+      <span>{t('library.shuffleAll')}</span>
+    </button>
+  </div>
  </header>
 
  <div className="list">
@@ -212,10 +225,16 @@ onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); s
  {t('library.historyClear')}
  </button>
  </div>
- <button className="playbtn playbtn--wide" onClick={() => playTrack(recentHistory[0], recentHistory)}>
- <IconPlay size={17} />
- <span>{t('discover.playAll')}</span>
- </button>
+  <div className="libhead__actions">
+    <button className="playbtn playbtn--wide" onClick={() => playTrack(recentHistory[0], recentHistory, false)}>
+      <IconPlay size={17} />
+      <span>{t('library.playAllOrdered')}</span>
+    </button>
+    <button className="ghostbtn" onClick={() => playTrack(pickRandom(recentHistory), recentHistory, true)}>
+      <IconShuffle size={16} />
+      <span>{t('library.shuffleAll')}</span>
+    </button>
+  </div>
  </header>
 
  <div className="list">

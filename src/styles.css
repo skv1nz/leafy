@@ -2160,6 +2160,10 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
   padding: 10px 0 30px;
 }
 
+.libhead__actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.libhead__actions .ghostbtn { display: inline-flex; align-items: center; gap: 8px; }
+
 .libhead__art { display: grid; grid-template-columns: repeat(2, 64px); gap: 4px; }
 
 .libhead__art .cover { border-radius: 7px; opacity: 0.92; }

@@ -31,6 +31,8 @@ type YouTubeState = {
   rate?: number
  muted?: boolean
   blocked?: boolean
+  /** The page painted its "video unavailable" card: this request will never make a sound. */
+  failed?: boolean
 }
 
 /**
@@ -43,12 +45,12 @@ async function waitYouTubeStart(timeoutMs = 10000): Promise<boolean> {
   if (!bridge) return false
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
-    await new Promise((resolve) => window.setTimeout(resolve, 400))
+    await new Promise((resolve) => window.setTimeout(resolve, 150))
     const answer = await bridge('state') as { ok?: boolean; value?: YouTubeState } | undefined
     const state = answer?.value
     if (!answer?.ok || !state) continue
     if (state.blocked) return false
-    if (Number(state.time) > 0.4 && !state.paused) return true
+    if (Number(state.time) > 0.15 && !state.paused) return true
     if (state.ended) return false
   }
   return false
@@ -694,10 +696,10 @@ useEffect(() => {
     // A click or a skip must never leave two songs on top of each other. Crossfade is only for
     // automatic queue transitions; manual changes cut the old voice immediately.
     const fade = transition === 'auto' ? crossfadeRef.current : 0
-    // YouTube lives in a separate BrowserWindow, so closing it is an IPC round trip. Wait for the
-    // window to be gone before preparing the next voice, otherwise the old video can keep singing
-    // over the new track. With no YouTube window this is an immediate no-op.
-    try { await window.leefy?.yt?.('close') } catch { /* already gone */ }
+    // Stop the old video before preparing the next voice, but keep the hidden window warm: a
+    // window destroy + a fresh YouTube page load was the slowest part of changing tracks. Pausing
+    // is an immediate IPC call and the next video reuses the same page.
+    try { await window.leefy?.yt?.('pause') } catch { /* no window */ }
     if (request !== playRequestRef.current) return
     playQualifiedRef.current = null
     listenSessionRef.current = {
@@ -733,13 +735,12 @@ useEffect(() => {
       })
     }
     if (youtubeRef.current) {
-      // Leaving the YouTube window playing behind the engine would put two songs on top of each
-      // other, so switching back to a normal stream always closes it.
+      // The old video was already paused at the start of this request. Clear the player clock so
+      // the bar does not keep showing the previous video while the new stream is prepared.
       youtubeRef.current = null
       setYouTubeVideo(null)
       ytEndedRef.current = null
       resetYtClock()
-      await window.leefy?.yt?.('close')
     }
     setLoading(true)
     // Click-to-first-sound is what "the app starts slowly" is really about, so measure it
@@ -764,6 +765,14 @@ useEffect(() => {
           if (!videoId || !bridge) continue
           // A previous engine track must not keep playing under the video.
           engine.stop()
+          // Dropped or country-blocked videos are answered by a tiny request before the player page
+          // is even touched: switching to them used to end in silence several seconds later.
+          const verdict = await Promise.race([
+            (bridge('probe', { videoId }) as Promise<{ ok?: boolean } | undefined>).catch(() => undefined),
+            new Promise<undefined>((resolve) => { window.setTimeout(resolve, 2500) }),
+          ])
+          if (request !== playRequestRef.current) return
+          if (verdict && verdict.ok === false) continue
           resetYtClock()
           ytClock.duration = candidate.duration || track.duration
           await bridge('open', { videoId, volume: persisted.volume })
@@ -778,10 +787,11 @@ useEffect(() => {
               }
               return
             }
-            // A sign-in wall or a video that never started is not a stream: close it and let the
-            // preview candidates below have their turn.
+            // A sign-in wall or a video that never started is not a stream: reset it and let the
+            // preview candidates below have their turn. The warm window stays alive so the rest
+            // of the session does not pay for a fresh YouTube page load.
             youtubeRef.current = null
-            await bridge('close')
+            await bridge('reset')
             resetYtClock()
             continue
           }
@@ -1055,6 +1065,18 @@ useEffect(() => {
         setPlaying(false)
         void window.leefy?.yt?.('close')
         if (failed) setPlayError(failed.id)
+        return
+      }
+      if (state.failed && ytEndedRef.current !== youtubeVideo) {
+        // The page itself says the video is not available (dropped, private, blocked). Turning
+        // that into a skip right away keeps the queue moving instead of the bar sitting on 0:00.
+        ytEndedRef.current = youtubeVideo
+        youtubeRef.current = null
+        resetYtClock()
+        setYouTubeVideo(null)
+        setPlaying(false)
+        void window.leefy?.yt?.('close')
+        goTo(1)
         return
       }
       setYtClock(Number(state.time) || 0, !state.paused)

@@ -18,6 +18,7 @@ type FlexColumn = {
 }
 type MusicRenderer = {
   flexColumns?: FlexColumn[]
+  subtitle?: Runs
   thumbnail?: { musicThumbnailRenderer?: { thumbnail?: { thumbnails?: Thumb[] } } }
   overlay?: {
     musicItemThumbnailOverlayRenderer?: {
@@ -93,6 +94,9 @@ function toTracks(items: MusicRenderer[]): Track[] {
     if (duration > MAX_SONG_SECONDS) continue
     const artist = details[0]?.trim() || 'YouTube Music'
     const album = details.length > 2 ? details.slice(1, -1).join(' • ') : 'YouTube Music'
+    // Song rows only carry title, artist, album and a clock. The subtitle sometimes keeps the
+    // album description ("Album • 2024"), which is a useful hint for the genre guesser.
+    const subtitle = runsText(item.subtitle)
 
     seen.add(id)
     tracks.push({
@@ -102,6 +106,7 @@ function toTracks(items: MusicRenderer[]): Track[] {
       mainArtist: mainArtistOf(artist),
       album,
       genre: 'pop',
+      descriptors: [subtitle, album].filter(Boolean),
       tags: ['youtube', 'music'],
       source: 'youtube',
       seed: `yt:${id}`,

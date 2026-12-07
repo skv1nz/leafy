@@ -1,6 +1,7 @@
 import type { GenreKey } from '../data/genres'
 import type { Track } from '../data/types'
 import { dedupeTracks, isJunkTrack } from '../sources'
+import { guessGenre, hasRealGenre } from '../sources/genre'
 
 export type MoodKey = 'auto' | 'calm' | 'happy' | 'sad' | 'energy' | 'night' | 'focus'
 export type WaveMode = 'mix' | 'familiar' | 'new'
@@ -72,6 +73,27 @@ const MOOD_QUERIES: Record<Exclude<MoodKey, 'auto'>, string[]> = {
   night: ['night drive synthwave', 'late night electronic', 'midnight dnb'],
   focus: ['instrumental jazzhop', 'focus ambient', 'study beats instrumental'],
 }
+
+// One fresh branch per neighbouring genre, borrowed from how a radio station plans a day: the
+// seed stays, the edges move. Turning the wave is cheap because these are broad searches.
+const DISCOVERY_QUERIES: Record<GenreKey, string[]> = {
+  downtempo: ['downtempo mix', 'trip hop classics', 'chillout selection'],
+  dreampop: ['dream pop mix', 'ethereal pop playlist', 'dreamy indie'],
+  ambient: ['ambient mix', 'drone ambient', 'soundscape music'],
+  lofi: ['lofi hip hop mix', 'chillhop playlist', 'study beats'],
+  synthwave: ['synthwave mix', 'retrowave playlist', 'synthwave drive'],
+  indie: ['indie mix', 'underrated indie bands', 'indie rock playlist'],
+  hiphop: ['underground hip hop', 'boom bap mix', 'russian rap mix'],
+  house: ['deep house mix', 'tech house selection', 'afro house'],
+  shoegaze: ['shoegaze mix', 'shoegaze bands', 'noise pop playlist'],
+  jazzhop: ['jazz hop mix', 'nu jazz playlist', 'jazzy hip hop'],
+  breaks: ['breaks mix', 'big beat classics', 'breakbeat playlist'],
+  dnb: ['liquid drum and bass', 'dnb mix', 'neurofunk selection'],
+  techno: ['melodic techno mix', 'techno selection', 'acid techno'],
+}
+
+/** How many of the next tracks may already be familiar. One in ten, as asked for the wave. */
+export const NOVELTY_RATIO = 0.1
 
 function hash(seed: string): number {
   let h = 2166136261 >>> 0
@@ -185,23 +207,43 @@ export function waveQueries(mood: Exclude<MoodKey, 'auto'>, taste: Taste, turn =
   const neighbour2 = genre ? GENRE_NEIGHBORS[genre][(turn + 1) % GENRE_NEIGHBORS[genre].length] : undefined
   const artist = taste.topArtists[turn % Math.max(1, taste.topArtists.length)]
   const genreQuery = genre ? `${GENRE_EN[genre]} ${mood === 'focus' ? 'instrumental' : 'mix'}` : ''
+  const discovery = neighbour ? DISCOVERY_QUERIES[neighbour][turn % DISCOVERY_QUERIES[neighbour].length] : ''
+  const discovery2 = neighbour2 ? DISCOVERY_QUERIES[neighbour2][(turn + 1) % DISCOVERY_QUERIES[neighbour2].length] : ''
   const branch = mode === 'new'
-    ? [neighbour ? `${GENRE_EN[neighbour]} mix` : '', neighbour2 ? `${GENRE_EN[neighbour2]} discovery` : '']
+    ? [discovery, discovery2]
     : [artist && genre ? `${artist} ${GENRE_EN[genre]}` : artist ?? '', genreQuery]
-  const all = [branch[0], branch[1], own[turn % own.length], genreQuery, ...own]
+  const all = [branch[0], branch[1], own[turn % own.length], genreQuery, discovery, ...own]
   return [...new Set(all.filter(Boolean))].slice(0, 4)
 }
 
-type BuildOptions = { mood: Exclude<MoodKey, 'auto'>; mode: WaveMode; liked: string[]; history: string[]; turn: number; limit?: number }
+type BuildOptions = {
+  mood: Exclude<MoodKey, 'auto'>
+  mode: WaveMode
+  liked: string[]
+  history: string[]
+  turn: number
+  limit?: number
+  plays?: Record<string, number>
+  /** Free text of the wave before this one, so pressing "again" finds different songs. */
+  avoid?: string[]
+}
+
+type Scored = { track: Track; score: number; genre: GenreKey; familiar: boolean; confident: boolean }
 
 /**
- * Rank the local pool plus fresh source rows into one wave. The score is intentionally a blend:
- * affinity gets the tree growing in the listener's direction, the hash keeps two visits from
- * looking identical, and the selection loop limits how many songs one artist or genre can take.
+ * Rank the local pool plus fresh source rows into one wave.
+ *
+ * Three rules shape the result, in this order:
+ * 1. Familiar songs are a seasoning, not the dish - at most one in ten (NOVELTY_RATIO).
+ * 2. Rows that only exist as a 30 s preview never make the wave while something playable is
+ *    available; they made the old wave feel random because the wrong song started playing.
+ * 3. Everything else follows the taste: mood genres, the listener's genres, familiar artists.
  */
 export function buildWave(pool: Track[], taste: Taste, options: BuildOptions): Track[] {
   const { mood, mode, liked, history, turn } = options
   const limit = options.limit ?? 24
+  const plays = options.plays ?? {}
+  const avoid = new Set(options.avoid ?? [])
   const likedSet = new Set(liked)
   const recent = new Map(history.map((id, index) => [id, index]))
   const moodGenres = new Set(MOOD_GENRES[mood])
@@ -211,59 +253,90 @@ export function buildWave(pool: Track[], taste: Taste, options: BuildOptions): T
   const maxGenreWeight = Math.max(1, ...taste.genreWeights.map((entry) => entry.weight))
   const maxArtistWeight = Math.max(1, ...taste.artistWeights.map((entry) => entry.weight))
   const knownArtists = new Set(taste.artistWeights.map((entry) => entry.name))
+  // A track the listener already heard is familiar: it is in the history, it was played, or it
+  // sits in the library with plays behind it. Liked but never played is still new to the ears.
+  const familiar = new Set<string>(history)
+  for (const [id, count] of Object.entries(plays)) if (count > 0) familiar.add(id)
 
-  const scored = dedupeTracks(pool)
-    .filter((track) => !isJunkTrack(track))
-    // Hour-long DJ sets and radio shows are real releases, but they do not belong in a wave
-    // of songs: they crowd out tracks and make the next button feel like a podcast player.
-    .filter((track) => !track.duration || track.duration <= 15 * 60)
-    .map((track) => {
-      const artist = (track.mainArtist ?? track.artist).toLowerCase()
-      const affinity = (artistWeight.get(artist) ?? 0) / maxArtistWeight
-      const genreAffinity = (genreWeight.get(track.genre) ?? 0) / maxGenreWeight
-      let score = hash(track.id + ':' + mood + ':' + turn) * 0.8
-      if (moodGenres.has(track.genre as GenreKey)) score += 2.1
-      if (topGenres.has(track.genre as GenreKey)) score += 0.9
-      score += genreAffinity * 3.2
-      score += affinity * (mode === 'new' ? 1.1 : mode === 'familiar' ? 3.4 : 2.4)
-      if (mode === 'new' && !knownArtists.has(artist)) score += 1.2
-      const recentRank = recent.get(track.id)
-      if (recentRank !== undefined) score -= Math.max(0.5, 3 - recentRank * 0.24)
-      if (likedSet.has(track.id)) score += mode === 'new' ? 0.15 : mode === 'familiar' ? 1.8 : 1.15
-      if (mode === 'new') score += (track.monthlyListeners ?? 0) < 50000 ? 1.15 : -0.35
-      if (track.previewUrl) score += 0.15
-      if (track.duration > 90) score += 0.1
-      return { track, score }
-    })
-    .sort((a, b) => b.score - a.score)
+  const scored: Scored[] = []
+  for (const track of dedupeTracks(pool)) {
+    if (isJunkTrack(track)) continue
+    // Hour-long DJ sets and radio shows are real releases, but they do not belong in a wave of
+    // songs: they crowd out tracks and make the next button feel like a podcast player.
+    if (track.duration > 15 * 60) continue
+    const real = hasRealGenre(track)
+    const guess = real ? { genre: track.genre as GenreKey, confident: true } : guessGenre(track)
+    const genre = guess.genre
+    const artist = (track.mainArtist ?? track.artist).toLowerCase()
+    const affinity = (artistWeight.get(artist) ?? 0) / maxArtistWeight
+    const genreAffinity = (genreWeight.get(genre) ?? 0) / maxGenreWeight
+    let score = hash(track.id + ':' + mood + ':' + turn) * 0.8
+    if (moodGenres.has(genre)) score += 2.1
+    if (topGenres.has(genre)) score += 0.9
+    score += genreAffinity * 3.2
+    if (!guess.confident) score -= 1.4
+    score += affinity * (mode === 'new' ? 1.1 : mode === 'familiar' ? 3.4 : 2.4)
+    if (mode === 'new' && !knownArtists.has(artist)) score += 1.2
+    const recentRank = recent.get(track.id)
+    if (recentRank !== undefined) score -= Math.max(0.5, 3 - recentRank * 0.24)
+    if (likedSet.has(track.id)) score += mode === 'new' ? 0.15 : mode === 'familiar' ? 1.8 : 1.15
+    if (mode === 'new') score += (track.monthlyListeners ?? 0) < 50000 ? 1.15 : -0.35
+    // A familiar track must still be good to earn its rare slot: novelty gets a head start.
+    if (!familiar.has(track.id)) score += mode === 'familiar' ? 0.6 : 1.6
+    if (track.previewUrl) score += 0.15
+    if (track.duration > 90) score += 0.1
+    if (track.source === 'soundcloud') score += 1.2
+    else if (track.source === 'youtube') score += 0.5
+    if (avoid.has(track.id)) score -= 2.5
+    scored.push({ track, score, genre, familiar: familiar.has(track.id), confident: guess.confident })
+  }
+  scored.sort((a, b) => b.score - a.score)
 
+  const noveltyCap = Math.max(1, Math.floor(limit * NOVELTY_RATIO))
   const out: Track[] = []
-  const overflow: Track[] = []
+  const overflow: Scored[] = []
   const perArtist = new Map<string, number>()
   const perGenre = new Map<string, number>()
   const genreCap = Math.max(5, Math.ceil(limit / 3))
-  for (const row of scored) {
-    if (out.length >= limit) break
+  let familiarUsed = 0
+
+  const fits = (row: Scored, artistStrict: boolean) => {
     const artist = (row.track.mainArtist ?? row.track.artist).toLowerCase()
     const artistCount = perArtist.get(artist) ?? 0
-    const genreCount = perGenre.get(row.track.genre) ?? 0
-    // The first few slots are the hero shelf: one song per artist keeps it from looking like an
-    // album page, while the rest of the tree may return for a second track.
     const topArtistCap = out.length < Math.min(6, limit) ? 1 : 2
-    if (artistCount >= topArtistCap || genreCount >= genreCap) {
-      overflow.push(row.track)
-      continue
-    }
-    perArtist.set(artist, artistCount + 1)
-    perGenre.set(row.track.genre, genreCount + 1)
+    if (artistStrict && artistCount >= topArtistCap) return false
+    if ((perGenre.get(row.genre) ?? 0) >= genreCap) return false
+    return true
+  }
+  const take = (row: Scored) => {
+    const artist = (row.track.mainArtist ?? row.track.artist).toLowerCase()
+    perArtist.set(artist, (perArtist.get(artist) ?? 0) + 1)
+    perGenre.set(row.genre, (perGenre.get(row.genre) ?? 0) + 1)
+    if (row.familiar) familiarUsed += 1
     out.push(row.track)
   }
-  // A small library can be all one artist or genre. Do not return an empty tree just because the
-  // diversity guard is strict: relax it only to fill the remaining slots.
-  for (const track of overflow) {
+
+  // Pass one: fresh songs only, under the usual artist and genre caps.
+  for (const row of scored) {
     if (out.length >= limit) break
-    if (out.some((item) => item.id === track.id)) continue
-    out.push(track)
+    if (row.familiar) { overflow.push(row); continue }
+    if (!fits(row, true)) { overflow.push(row); continue }
+    take(row)
+  }
+  // Pass two: return a familiar track only into its own tenth of the queue. Songs the listener
+  // has never heard always win, even when the library is small and everything is known.
+  for (const row of scored) {
+    if (out.length >= limit || familiarUsed >= noveltyCap) break
+    if (!row.familiar || out.some((item) => item.id === row.track.id)) continue
+    if (!fits(row, true)) continue
+    take(row)
+  }
+  // Pass three: a library that is one artist or one genre must not leave the wave half empty.
+  for (const row of overflow) {
+    if (out.length >= limit) break
+    if (row.familiar && familiarUsed >= noveltyCap) continue
+    if (out.some((item) => item.id === row.track.id)) continue
+    take(row)
   }
   return out
 }

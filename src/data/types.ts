@@ -31,6 +31,10 @@ export type Track = {
   artworkUrl?: string
   externalUrl?: string
   origin?: string
+  /** The artist the source attached the recording to, or similar artists it lists. */
+  relatedArtists?: string[]
+  /** Free text the source attaches to a recording (artist tags, playlist titles, ...). */
+  descriptors?: string[]
 }
 
 export type LyricLine = { time: number; text: string }

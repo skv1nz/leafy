@@ -281,10 +281,20 @@ let tray = null
 let trayState = null
 let quitting = false
 let ytVideoId = ''
+// The cookie jar lives in a persistent partition, so priming it once per session is enough.
+// Doing it on every track added several sequential IPC round trips to the click-to-sound path.
+let ytCookiesPrimed = false
 // YouTube starts its own page at full volume. The app tells us the listener's volume before the
 // page is allowed to unmute, so the first audible moment is already at the right level instead
 // of jumping from full blast down to the saved one.
 let ytVolume = 0.78
+// When the previous video was loaded, to decide whether the page can still be trusted to follow
+// the next one without a fresh (and therefore suspicious) request.
+let ytLastLoad = 0
+// Temporary switch used while diagnosing a silent hidden window: LEEFY_YT_DEBUG=1 shows it.
+const ytDebug = process.env.LEEFY_YT_DEBUG === '1'
+// Guards the start-up nudge below so a stalled page cannot queue a request per tick.
+let nudgeBusy = false
 
 function ytBounds() {
   // The player is audio-only for the listener. Park it far outside every monitor: even if a
@@ -294,6 +304,17 @@ function ytBounds() {
 }
 
 const YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+/**
+ * Commands for the hidden player page. A poll that lands while the page is busy can take a long
+ * time to answer, and every one of them mirrored the same wait back into the main window; a
+ * timeout at least lets the caller ask again a moment later instead of stalling the UI.
+ */
+function guardedEvaluate(win, js, timeoutMs = 2500) {
+  const evaluate = win.webContents.executeJavaScript(js)
+  if (!timeoutMs) return evaluate
+  return Promise.race([evaluate, new Promise((resolve) => setTimeout(() => resolve(undefined), timeoutMs))])
+}
 
 function ensureYouTubeWindow() {
   if (ytWindow && !ytWindow.isDestroyed()) return ytWindow
@@ -374,6 +395,7 @@ ytWindow.webContents.on('dom-ready', () => {
 }
 
 async function primeYouTubeCookies() {
+  if (ytCookiesPrimed) return
   const session = ytWindow.webContents.session
   const jar = [
     { name: 'SOCS', value: 'CAI' },
@@ -387,39 +409,113 @@ async function primeYouTubeCookies() {
       } catch { /* cookie domain refused */ }
     }
   }
+  ytCookiesPrimed = true
 }
 
 async function openYouTube(videoId, volume) {
   if (!videoId) return
  if (Number.isFinite(volume)) ytVolume = Math.max(0, Math.min(1, Number(volume)))
   const win = ensureYouTubeWindow()
+  if (ytDebug) {
+    win.setOpacity(1)
+    if (!win.isVisible()) win.showInactive()
+  }
+  // Prime only when the first page is about to load: a prewarmed window with a full cookie jar
+  // never has to wait for the session round trips before the track starts.
   await primeYouTubeCookies()
-  let currentVideoId = ''
- try { currentVideoId = new URL(win.webContents.getURL()).searchParams.get('v') || '' } catch { /* about:blank */ }
- // The page can navigate on its own (YouTube autoplay after the end). The cached id is not
- // enough then: the requested video has to be loaded again even if it is the same track.
- if (ytVideoId !== videoId || currentVideoId !== videoId) {
-    ytVideoId = videoId
-    void win.loadURL(`https://music.youtube.com/watch?v=${videoId}&autoplay=1&mute=1`, { httpReferrer: 'https://music.youtube.com/' })
+  // The page can navigate on its own (YouTube autoplay after the end) and a same-document
+  // route keeps the old video element alive, so the requested video is always loaded explicitly.
+  ytVideoId = videoId
+  // Not music.youtube.com: that host refuses to serve the player in some regions ("YouTube Music
+  // is not available in your country") and leaves the video element empty, so every track ended
+  // in silence and the app fell back to previews. The plain watch page plays the same audio and
+  // has no such gate; it is still a page nobody can see.
+  // Only the first load is a real page load. YouTube warns that "a session was started in an
+  // unusual way" when a fresh request arrives mid-session, and that is exactly the error it shows
+  // for the next songs. A live page is sent to the next video through its own player, which is
+  // also how a browser does it when one song follows another.
+  const requestedAt = Date.now()
+  const history = (ytWindow && ytWindow.webContents.navigationHistory) || null
+  const previous = history && history.length() > 1 ? history.getEntryAtIndex(history.length() - 2) : null
+  const previousVideo = previous && previous.url ? new URL(previous.url).searchParams.get('v') : ''
+  const live = previousVideo && Date.now() - ytLastLoad < 45000
+  if (live) {
+    void win.webContents.executeJavaScript(`(() => { location.href = 'https://www.youtube.com/watch?v=${videoId}&autoplay=1&mute=1'; return true })()`).catch(() => undefined)
+  } else {
+    void win.loadURL(`https://www.youtube.com/watch?v=${videoId}&autoplay=1&mute=1`, { httpReferrer: 'https://www.youtube.com/' })
+  }
+  ytLastLoad = requestedAt
  // The page starts muted so Chromium cannot refuse autoplay, and is unmuted as soon as
  // the clock moves. Without the nudge a hidden window could sit on a paused video forever.
  const startedAt = Date.now()
  const nudge = setInterval(async () => {
+ // One nudge at a time: a stalled page used to pile up blocked requests behind every tick, and
+ // from then on the main window's own commands waited behind them.
+ if (nudgeBusy) return
  if (!ytWindow || ytWindow.isDestroyed() || ytVideoId !== videoId || Date.now() - startedAt > 9000) {
  clearInterval(nudge)
  return
  }
+ nudgeBusy = true
  try {
- const value = await ytWindow.webContents.executeJavaScript(`(() => { window.__leefyVolume = ${ytVolume}; const v = document.querySelector('video'); if (!v) return { time: 0, paused: true }; if (typeof window.__leefyApplyVolume === 'function') window.__leefyApplyVolume(); if (v.paused) void v.play().catch(() => undefined); if (!v.paused && v.currentTime > 0.2) { v.volume = ${ytVolume}; v.muted = ${ytVolume === 0}; } return { time: v.currentTime, paused: v.paused, muted: v.muted }; })()`) 
+ const value = await guardedEvaluate(ytWindow, `(() => { window.__leefyVolume = ${ytVolume}; const v = document.querySelector('video'); if (!v) return { time: 0, paused: true }; if (typeof window.__leefyApplyVolume === 'function') window.__leefyApplyVolume(); if (v.paused) void v.play().catch(() => undefined); if (!v.paused && v.currentTime > 0.2) { v.volume = ${ytVolume}; v.muted = ${ytVolume === 0}; } return { time: v.currentTime, paused: v.paused, muted: v.muted }; })()`)
  if (value && !value.paused && Number(value.time) > 0.2) clearInterval(nudge)
- } catch { /* the page is still navigating */ }
- }, 300)
-  }
+ } catch { /* the page is still navigating */ } finally {
+ nudgeBusy = false
+ }
+ }, 250)
   if (ytHost && !ytHost.isDestroyed()) win.setBounds(ytBounds())
   // showInactive keeps the transparent player alive without taking focus. Calling focus() here
   // used to make the hidden YouTube window jump to the foreground on some Windows setups.
   if (!win.isVisible()) win.showInactive()
   win.setOpacity(0)
+}
+
+/**
+ * What the video page says when the request is over: the player paints its error card and the
+ * reason is about the video itself. The same text is mirrored into the page, so one pattern keeps
+ * the state report and the probe verdict in agreement.
+ */
+const YT_PAGE_DEAD = /Видео недоступно|Video unavailable|is not available|недоступно в вашей стране|not available in your country|not made this video available|This video is private|Ошибка воспроизведения|Playback on other websites has been disabled|An error occurred/i
+
+/**
+ * Cheap traffic check for one video: the player endpoint answers with a streaming plan (and a URL
+ * per format) only when the player page would really load it. A 4 KB page with an error card is
+ * what the window showed before and costs the listener a silent skip.
+ */
+const YT_PROBE_CLIENT = { clientName: 'WEB', clientVersion: '2.20240304.00.00', hl: 'ru', gl: 'RU' }
+async function probeYouTubeVideo(videoId) {
+  const body = JSON.stringify({ videoId, context: { client: YT_PROBE_CLIENT } })
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await net.fetch('https://www.youtube.com/youtubei/v1/player', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(6000) })
+      // "Reload the page" is what this endpoint says when an anonymous session is throttled; the
+      // page itself still plays those videos, so it must not disqualify them.
+      if (res.status === 429 || res.status >= 500) throw new Error('status ' + res.status)
+      const data = await res.json().catch(() => null)
+      const status = data && data.playabilityStatus ? String(data.playabilityStatus.status || '') : ''
+      if (!status) return { ok: true }
+      if (status === 'OK') {
+        const formats = data.streamingData ? (data.streamingData.adaptiveFormats || []).concat(data.streamingData.formats || []) : []
+        return { ok: formats.length > 0 || Boolean(data.streamingData) }
+      }
+      // Everything else needs care: this endpoint refuses anonymous requests from every source
+      // ("reload the page", "sign in to confirm you are not a bot") and only the video page, with
+      // its own session, learns the truth. Its wording is mirrored into the page it opens, where
+      // the regular health check reads it: only a refusal that is clearly about the video itself
+      // is a verdict, and silence from an unusual status decides nothing.
+      const reason = String(data.playabilityStatus.reason || '')
+      if (/недоступн|unavailable|not available|not made this video|private|blocked in your country|недоступно в вашей стране|removed/i.test(reason)) {
+        return { ok: false, reason: status }
+      }
+      return { ok: true }
+    } catch {
+      // No answer is not an answer: a network hiccup must not throw the song away.
+      if (attempt === 1) return { ok: true }
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+  }
+  return { ok: true }
 }
 
 function youtubeCommand(command, payload) {
@@ -440,6 +536,14 @@ function youtubeCommand(command, payload) {
       try { win.destroy() } catch { finish() }
       setTimeout(finish, 1200)
     })
+  }
+  if (command === 'reset') {
+    // Called when playback stops for good (app quit, a stream error the fallback chain gave up
+    // on). Pausing here can never race a new track: nothing is being prepared.
+    try {
+      void ytWindow.webContents.executeJavaScript("(() => { const v = document.querySelector('video'); if (v) v.pause(); return true })()").catch(() => undefined)
+    } catch { /* already gone */ }
+    return { ok: true }
   }
   const clamp01 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1))
   const seconds = Math.max(0, Number(payload && payload.seconds) || 0)
@@ -466,10 +570,15 @@ function youtubeCommand(command, payload) {
               const blocked = /не бот|not a bot|подтвердить, что вы не робот|confirm you.re not a bot|Sign in to confirm/i.test(text)
               let videoId = ''
  try { const page = new URL(location.href); videoId = page.searchParams.get('v') || page.pathname.split('/').filter(Boolean).pop() || '' } catch { /* no url */ }
- if (!v) return { videoId, blocked, time: 0, duration: null, paused: true, ended: false, volume: 0, muted: false, rate: 1 }
-              return { videoId, time: v.currentTime, duration: v.duration, paused: v.paused, ended: v.ended, volume: v.volume, muted: v.muted, rate: v.playbackRate, blocked }
+              // The error card is what makes a dead video look alive: nothing will ever play here.
+              const failed = ${YT_PAGE_DEAD}.test(text)
+ if (!v) return { videoId, blocked, failed, time: 0, duration: null, paused: true, ended: false, volume: 0, muted: false, rate: 1 }
+              return { videoId, time: v.currentTime, duration: v.duration, paused: v.paused, ended: v.ended, volume: v.volume, muted: v.muted, rate: v.playbackRate, blocked, failed }
             })()`
-  return ytWindow.webContents.executeJavaScript(js).then((value) => ({ ok: true, value })).catch((error) => ({ ok: false, error: String(error) }))
+  // A poll that lands mid-load can simply never be answered. The caller asks again a second
+  // later, so giving up here is cheaper than pinning a promise to a stalled page.
+  const guarded = guardedEvaluate(ytWindow, js, js.length < 400 ? 2500 : 0)
+  return guarded.then((value) => ({ ok: true, value })).catch((error) => ({ ok: false, error: String(error) }))
 }
 
 /** Where the window was last time. Kept next to the log, in the user data folder. */
@@ -1042,6 +1151,8 @@ app.on('second-instance', () => { showMainWindow() })
 
     ipcMain.handle('leefy:yt', async (_event, command, payload) => {
     if (command === 'open') { openYouTube(String(payload && payload.videoId ? payload.videoId : ''), Number(payload && payload.volume)); return { ok: true } }
+    // A separate request, so opening a song never waits for (or depends on) this answer.
+    if (command === 'probe') return probeYouTubeVideo(String(payload && payload.videoId ? payload.videoId : ''))
     return youtubeCommand(String(command), payload)
   })
 
@@ -1170,6 +1281,12 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
     createWindow()
     createTray()
     registerMediaKeys()
+    // Build the empty hidden player window after startup has settled. It loads no site and is
+    // never shown: this only removes the BrowserWindow construction cost from the first YouTube
+    // track, which is otherwise paid while the listener waits for sound.
+    setTimeout(() => {
+      try { ensureYouTubeWindow() } catch { /* window creation is optional */ }
+    }, 3500)
     // Quiet background check: the settings pane reads the cache instantly, and a failed check
     // never interrupts playback or opens a dialog. A newer build is downloaded and staged here,
     // so the update is ready even if the user never opens Settings.
