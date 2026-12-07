@@ -43,6 +43,9 @@ const MODE_HINT: Record<WaveMode, TranslationKey> = {
 // module-level so navigation does not reset it; the TTL keeps a stale wave out of the hero.
 const CACHE_TTL = 15 * 60 * 1000
 const CACHE_LIMIT = 48
+// The wave must open with music, not with a spinner. What resolves inside this window is ranked
+// right away; the rest keeps loading and quietly extends the tree when it lands.
+const WAVE_BUDGET_MS = 2200
 const cache = new Map<string, { at: number; tracks: Track[] }>()
 const inflight = new Map<string, Promise<Track[]>>()
 
@@ -60,25 +63,71 @@ function pruneCache(): void {
   }
 }
 
-function loadWave(key: string, queries: string[], ids: SourceId[], credentials: ReturnType<typeof useStore>['credentials']): Promise<Track[]> {
+/**
+ * Load the wave for one branch. Resolves as soon as the first results are in — the page shows
+ * music instead of a spinner — and calls `onGrow` later for every further batch, so slow sources
+ * extend the tree without ever holding the first paint hostage.
+ */
+function loadWave(
+  key: string,
+  queries: string[],
+  ids: SourceId[],
+  credentials: ReturnType<typeof useStore>['credentials'],
+  onGrow?: (tracks: Track[]) => void,
+  onFirst?: (tracks: Track[]) => void,
+): Promise<Track[]> {
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < CACHE_TTL) return Promise.resolve(hit.tracks)
   const running = inflight.get(key)
   if (running) return running
   // Several branches are fetched at once and ranked together. If one source is slow or empty,
   // the others still grow a complete tree instead of the page falling back to local history.
-  const task = Promise.all(queries.map((query) =>
-    searchSources(query, credentials, ids)
+  const batches: Track[][] = []
+  const started = Date.now()
+  const seen = new Set<string>()
+  const publish = () => dedupeTracks(batches.flat()).slice(0, 160)
+  const grow = (tracks: Track[]) => {
+    let fresh = 0
+    for (const track of tracks) {
+      if (seen.has(track.id)) continue
+      seen.add(track.id)
+      fresh += 1
+    }
+    if (fresh === 0) return
+    batches.push(tracks)
+    const merged = publish()
+    cache.set(key, { at: Date.now(), tracks: merged })
+    pruneCache()
+    if (onGrow && Date.now() - started > WAVE_BUDGET_MS) onGrow(merged)
+  }
+  // Every branch gets one deadline in total, not one per source: the answer is ranked as soon as
+  // the first search returns, and anything still loading is awaited afterwards so it can grow the
+  // tree instead of being dropped.
+  const wanted = Date.now() + WAVE_BUDGET_MS
+  const single = (query: string) => {
+    const budget = Math.max(150, wanted - Date.now())
+    return searchSources(query, credentials, ids, budget)
       .then((result) => result.tracks)
-      .catch(() => [] as Track[]),
-  ))
-    .then((groups) => dedupeTracks(groups.flat()).slice(0, 160))
-    .then((tracks) => {
-      cache.set(key, { at: Date.now(), tracks })
-      pruneCache()
-      return tracks
+      .catch(() => [] as Track[])
+  }
+  const task = new Promise<Track[]>((resolve) => {
+    const pending = queries.map((query) => single(query).then((tracks) => { grow(tracks); return tracks }))
+    // The first query that answers with something worth ranking paints the wave; the rest follow.
+    // A query that already answered with nothing still exposes the whole waiting period once
+    // its peers are slow, so a branch of empty sources ends in the error state, not a spinner.
+    void Promise.race([
+      ...pending.map((p) => p.then((tracks) => (tracks.length > 0 ? tracks : null))),
+      new Promise<null>((done) => setTimeout(() => done(null), WAVE_BUDGET_MS + 1200)),
+    ]).then((tracks) => {
+      const first = tracks ?? (queries.length === 1 ? publish() : [])
+      if (first.length > 0) onFirst?.(publish())
+      resolve(first)
     })
-    .finally(() => inflight.delete(key))
+    void Promise.all(pending).then((groups) => {
+      const complete = dedupeTracks(groups.flat()).slice(0, 160)
+      if (complete.length > 0) resolve(complete)
+    })
+  }).finally(() => inflight.delete(key))
   inflight.set(key, task)
   return task
 }
@@ -90,6 +139,9 @@ export function DiscoverView() {
   const [genreFilter, setGenreFilter] = useState<GenreKey | null>(null)
   const [turn, setTurn] = useState(0)
   const [external, setExternal] = useState<Track[]>([])
+  // The wave of the branch being loaded, kept apart from the one on screen: the hero can show the
+  // new title while the old tree is still standing, instead of blinking to a spinner.
+  const [preview, setPreview] = useState<Track[]>([])
   const [avoided, setAvoided] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -132,11 +184,22 @@ export function DiscoverView() {
     const seqId = ++seq.current
     setLoading(true)
     setError(null)
-    void loadWave(key, queryList, ids, credentials)
+    setPreview([])
+    void loadWave(key, queryList, ids, credentials, (grown) => {
+      // The rest of a slow source lands while the listener is already listening: extend the tree
+      // instead of replacing it, so nothing under the cursor or in the queue jumps around.
+      if (seqId !== seq.current) return
+      setExternal((current) => dedupeTracks([...current, ...grown]).slice(0, 160))
+    }, (first) => {
+      if (seqId !== seq.current) return
+      setPreview(first)
+    })
       .then((tracks) => {
         if (seqId !== seq.current) return
         // Remember what was just shown so the next branch can push it back instead of repeating it.
         setAvoided([...pool.map((track) => track.id), ...tracks.map((track) => track.id)].slice(-120))
+        // The whole branch is here now, so the provisional tree and its hero step aside.
+        setPreview([])
         setExternal(tracks)
       })
       .catch((reason) => { if (seqId !== seq.current) return; setError(reason instanceof Error ? reason.message : String(reason)) })
@@ -152,11 +215,15 @@ export function DiscoverView() {
 
   // Platform rows without a real genre (YouTube says "pop" for everything) are guessed before the
   // genre filter and the ranking see them, otherwise a filter would drop half of a working wave.
-  const pool = useMemo(() => dedupeTracks([...knownTracks, ...external]).map((track) => {
-    if (hasRealGenre(track)) return track
-    return { ...track, genre: guessGenre(track).genre }
-  }), [knownTracks, external])
-  const wave = useMemo(() => buildWave(genreFilter ? pool.filter((track) => track.genre === genreFilter) : pool, taste, {
+  const pool = useMemo(() => dedupeTracks([...knownTracks, ...external])
+    // iTunes only ever lends a thirty-second preview, and the wave must play songs, so its rows
+    // never enter it; the store still keeps them as a playback fallback for other views.
+    .filter((track) => track.source !== 'itunes')
+    .map((track) => {
+      if (hasRealGenre(track)) return track
+      return { ...track, genre: guessGenre(track).genre }
+    }), [knownTracks, external])
+  const rank = useCallback((source: Track[]) => buildWave(genreFilter ? source.filter((track) => track.genre === genreFilter) : source, taste, {
     mood: activeMood,
     mode,
     liked,
@@ -167,10 +234,15 @@ export function DiscoverView() {
     // The previous branch stays in the local pool for a while; without this "again" would show
     // the same songs with a slightly different order.
     avoid: avoided,
-  }), [pool, genreFilter, taste, activeMood, mode, liked, historyIds, turn, plays, avoided])
+  }), [genreFilter, taste, activeMood, mode, liked, historyIds, turn, plays, avoided])
+  const wave = useMemo(() => rank(pool), [rank, pool])
+  // The hero of the branch that is loading, ranked on its own results: the new title (and the
+  // reason under it) can be on screen while the previous tree still stands, so a turn never
+  // leaves an empty page, even when the first search is the only one that answers quickly.
+  const fresh = useMemo(() => (preview.length > 0 ? rank(preview) : []), [preview, rank])
 
-  const hero: Track | null = wave[0] ?? null
-  const rest = hero ? wave.slice(1, 13) : []
+  const hero: Track | null = fresh[0] ?? wave[0] ?? null
+  const rest = hero ? (fresh.length > 0 ? fresh : wave).slice(1, 13) : []
   const heroPlaying = Boolean(hero && currentId === hero.id && playing)
   const heroGenre = hero ? GENRE_LABELS[hero.genre as GenreKey]?.[locale] ?? hero.genre : ''
   const reason = useMemo(() => {
@@ -222,8 +294,11 @@ export function DiscoverView() {
             </div>
             <aside className="leafhero__why">
               <span className="leafhero__whyLabel">{t('discover.why')}</span>
-              <p>{loading ? t('discover.loading') : reason}</p>
-              <button className="textbtn" onClick={() => setTurn((value) => value + 1)} disabled={loading}>{t('discover.again')}</button>
+              {/* While the next branch loads on top of a finished tree, the reason of that tree is
+                  not true any more: it would name the mood of a wave that is already gone. */}
+              <p>{loading || preview.length > 0 ? t('discover.loading') : reason}</p>
+              {/* A turn never locks the button: the previous tree stays usable while the next loads. */}
+              <button className="textbtn" onClick={() => setTurn((value) => value + 1)}>{t('discover.again')}</button>
             </aside>
           </>
         ) : (

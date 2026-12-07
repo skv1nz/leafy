@@ -80,7 +80,9 @@ async function fetchPage(query: string, offset: number, limit = PAGE_SIZE): Prom
   return { tracks: results.map(toTrack), hasMore: results.length >= limit }
 }
 
-const MAX_ITUNES = 200
+// iTunes is metadata and a last-resort preview, never the product. Two pages of results are
+// plenty for filling album names and artwork; twenty pages only made the artist page wait.
+const MAX_ITUNES = 40
 let cacheKey = ''
 let knownIds = new Set<string>()
 

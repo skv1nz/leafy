@@ -100,16 +100,72 @@ function eligible(adapter: SourceAdapter, credentials: Credentials): boolean {
   return !adapter.needsKey || Boolean(credentials[adapter.id as keyof Credentials])
 }
 
-export async function searchSources(
+/** One adapter's answer, or nothing at all once the deadline has passed. */
+type Timed<T> = { ok: true; value: T } | { ok: false; error: string } | { slow: true }
+
+async function boundedSearch(
   query: string,
   credentials: Credentials,
-  enabled: string[],
+  running: SourceAdapter[],
+  budgetMs: number,
 ): Promise<SourceSearchResult> {
   const status: SourceSearchResult['status'] = {}
   const errors: SourceSearchResult['errors'] = []
   const cursors: Record<string, string | number> = {}
   const chunks: Track[][] = []
-  const tasks = ADAPTERS.filter((adapter) => enabled.includes(adapter.id)).map(async (adapter) => {
+  const attempts = running.map((adapter): Promise<{ adapter: SourceAdapter; outcome: Timed<Track[]> }> => {
+    if (!eligible(adapter, credentials)) {
+      status[adapter.id] = 'skipped'
+      return Promise.resolve({ adapter, outcome: { ok: true, value: [] } })
+    }
+    const answer = adapter.search(query, credentials).then(
+      (value): Timed<Track[]> => ({ ok: true, value }),
+      (error): Timed<Track[]> => ({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+    )
+    const late: Timed<Track[]> = { slow: true }
+    const deadline = new Promise<Timed<Track[]>>((resolve) => setTimeout(() => resolve(late), budgetMs))
+    return Promise.race([answer, deadline]).then((outcome) => ({ adapter, outcome }))
+  })
+  // Sources still loading are reported as "slow": their rows arrive with a later batch, never here.
+  // The promise they still hold keeps running, so nothing is cancelled or wasted.
+  const settled = await Promise.all(attempts)
+  for (const { adapter, outcome } of settled) {
+    if ('slow' in outcome) {
+      status[adapter.id] = 'slow'
+      if (adapter.more) cursors[adapter.id] = 'next'
+      continue
+    }
+    if (outcome.ok) {
+      status[adapter.id] = 'ok'
+      chunks.push(outcome.value)
+      if (adapter.more) cursors[adapter.id] = 'next'
+    } else {
+      status[adapter.id] = 'fail'
+      errors.push({ source: adapter.id, message: outcome.error })
+    }
+  }
+  return { tracks: dedupeTracks(inSourceOrder(chunks.flat())).filter((track) => !isJunkTrack(track, query)), status, errors, cursors }
+}
+
+/**
+ * Search every enabled source at once. A source that answers after `budgetMs` no longer delays
+ * the answer — the wave shows what is ready and the tree quietly grows later — while a source
+ * that fails keeps failing fast, so playback fallbacks see every row that exists.
+ */
+export async function searchSources(
+  query: string,
+  credentials: Credentials,
+  enabled: string[],
+  budgetMs = 0,
+): Promise<SourceSearchResult> {
+  // The registry is read once: an adapter that is added later must not change this call's shape.
+  const running = ADAPTERS.filter((adapter) => enabled.includes(adapter.id))
+  if (budgetMs > 0) return boundedSearch(query, credentials, running, budgetMs)
+  const status: SourceSearchResult['status'] = {}
+  const errors: SourceSearchResult['errors'] = []
+  const cursors: Record<string, string | number> = {}
+  const chunks: Track[][] = []
+  const tasks = running.map(async (adapter) => {
     if (!eligible(adapter, credentials)) {
       status[adapter.id] = 'skipped'
       return

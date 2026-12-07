@@ -9,6 +9,12 @@
  <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23050806'/%3E%3Cpath d='M16 25c0-8 4.6-12.4 10.6-13.3-.9 7.1-4.4 11.5-10.6 13.3Z' fill='%238fd6a9'/%3E%3Cpath d='M16 25c0-6.2-3.5-9.8-8.9-10.7.9 5.4 3.6 8.9 8.9 10.7Z' fill='%238fd6a9' opacity='.55'/%3E%3C/svg%3E" />
     <meta name="theme-color" content="#050806" />
+    <!-- One policy for both builds: scripts and styles stay with the page, media and images may
+         come from any CDN, and requests may go anywhere the bridge already validates. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src * blob: data:; connect-src * data: blob:; font-src * data:; worker-src 'self' blob:"
+    />
     <title>Leefy — music, alive</title>
     <style>
       html,

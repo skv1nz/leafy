@@ -19,7 +19,8 @@ export type SourceAdapter = {
 
 export type SourceSearchResult = {
   tracks: Track[]
-  status: Record<string, 'ok' | 'fail' | 'skipped'>
+  // "slow": still loading when the caller's time budget ran out; its rows come later.
+  status: Record<string, 'ok' | 'fail' | 'skipped' | 'slow'>
   errors: Array<{ source: string; message: string }>
   cursors?: Record<string, string | number>
 }

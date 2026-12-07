@@ -476,6 +476,10 @@ async function openYouTube(videoId, volume) {
  * reason is about the video itself. The same text is mirrored into the page, so one pattern keeps
  * the state report and the probe verdict in agreement.
  */
+// Set while running against the Vite dev server ("npm run dev"), so the page may load its
+// modules from there; a release build leaves it empty and stays locked to app://.
+const CSP_DEV_SERVER = process.env.LEEFY_DEV_SERVER || ''
+
 const YT_PAGE_DEAD = /Видео недоступно|Video unavailable|is not available|недоступно в вашей стране|not available in your country|not made this video available|This video is private|Ошибка воспроизведения|Playback on other websites has been disabled|An error occurred/i
 
 /**
@@ -1101,6 +1105,18 @@ function createWindow() {
       event.preventDefault()
       if (/^https?:/i.test(url)) shell.openExternal(url)
     }
+  })
+  // A CSP instead of a memorised list of every service the player may talk to: scripts and styles
+  // stay local, images/media may come from anywhere, and requests are allowed to any HTTPS host
+  // plus the local dev server. The bridge still validates every host it fetches for.
+  win.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+    if (!details.url.startsWith('app://')) return callback({})
+    const headers = { ...details.responseHeaders }
+    delete headers['content-security-policy']
+    if (CSP_DEV_SERVER) {
+      headers['content-security-policy'] = [`default-src 'self' ${CSP_DEV_SERVER}; script-src 'self' ${CSP_DEV_SERVER} 'unsafe-inline' 'unsafe-eval'; style-src 'self' ${CSP_DEV_SERVER} 'unsafe-inline'; img-src 'self' data: blob: https: ${CSP_DEV_SERVER}; media-src 'self' blob: data: https: ${CSP_DEV_SERVER}; connect-src 'self' data: blob: https: ${CSP_DEV_SERVER}; font-src 'self' data: ${CSP_DEV_SERVER}; worker-src 'self' blob:`]
+    }
+    callback({ responseHeaders: headers })
   })
 
   return win
