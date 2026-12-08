@@ -27,7 +27,7 @@ export type StoredAccount = {
 }
 
 export type AccountExport = {
-  format: 'leefy-account'
+  format: 'leafy-account' | 'leefy-account'
   version: 1
   exportedAt: number
   account: StoredAccount
@@ -39,8 +39,8 @@ export type AccountSnapshot = {
   hasAccount: boolean
 }
 
-const KEY = 'leefy.account.v1'
-const SESSION_KEY = 'leefy.account.session.v1'
+const KEY = 'leafy.account.v1'
+const SESSION_KEY = 'leafy.account.session.v1'
 const PBKDF2_ITERATIONS = 210_000
 const MAX_AVATAR_EDGE = 384
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024
@@ -298,7 +298,7 @@ async function changeEmail(password: string, nextEmail: string): Promise<StoredA
 
 function exportAccount(): string {
   const account = requireSignedIn()
-  const payload: AccountExport = { format: 'leefy-account', version: 1, exportedAt: Date.now(), account }
+  const payload: AccountExport = { format: 'leafy-account', version: 1, exportedAt: Date.now(), account }
   return JSON.stringify(payload, null, 2)
 }
 
@@ -306,7 +306,7 @@ function parseAccountFile(text: string): StoredAccount {
   let parsed: unknown
   try { parsed = JSON.parse(text) } catch { throw new AccountError('account.err.file') }
   const payload = parsed as Partial<AccountExport>
-  if (payload.format !== 'leefy-account' || payload.version !== 1 || !isStoredAccount(payload.account)) {
+  if (payload.format !== 'leafy-account' && payload.format !== 'leefy-account' || payload.version !== 1 || !isStoredAccount(payload.account)) {
     throw new AccountError('account.err.file')
   }
   return payload.account

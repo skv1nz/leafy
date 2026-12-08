@@ -357,7 +357,7 @@ function ensureYouTubeWindow() {
     autoHideMenuBar: true,
     minimizable: true,
     maximizable: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, images: false, partition: 'persist:leefy-youtube' },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, images: false, partition: 'persist:leafy-youtube' },
   })
   ytWindow.setMenu(null)
  // YouTube keeps its player asleep while the window is hidden. A transparent window still
@@ -371,14 +371,14 @@ ytWindow.webContents.on('dom-ready', () => {
  // above the app's slider, and waiting for the next poll is long enough to hear a blast.
  // Bind every video element and put the app's level back in the same tick as volumechange.
  void ytWindow?.webContents.executeJavaScript(`(() => {
- window.__leefyVolume = ${ytVolume}
+ window.__leafyVolume = ${ytVolume}
  const level = () => {
- const value = Number(window.__leefyVolume)
+ const value = Number(window.__leafyVolume)
  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : null
  }
  const bind = (video) => {
- if (!video || video.__leefyVolumeBound) return
- video.__leefyVolumeBound = true
+ if (!video || video.__leafyVolumeBound) return
+ video.__leafyVolumeBound = true
  video.addEventListener('volumechange', () => {
  const target = level()
  if (target === null) return
@@ -393,9 +393,9 @@ ytWindow.webContents.on('dom-ready', () => {
  if (Math.abs(video.volume - target) > 0.001) video.volume = target
  }
  }
- window.__leefyApplyVolume = apply
- if (window.__leefyVolumeGuard) { apply(); return }
- window.__leefyVolumeGuard = true
+ window.__leafyApplyVolume = apply
+ if (window.__leafyVolumeGuard) { apply(); return }
+ window.__leafyVolumeGuard = true
  const onMediaEvent = (event) => {
  if (event.target && event.target.tagName === 'VIDEO') bind(event.target)
  apply()
@@ -482,7 +482,7 @@ async function openYouTube(videoId, volume) {
  }
  nudgeBusy = true
  try {
- const value = await guardedEvaluate(ytWindow, `(() => { window.__leefyVolume = ${ytVolume}; const v = document.querySelector('video'); if (!v) return { time: 0, paused: true }; if (typeof window.__leefyApplyVolume === 'function') window.__leefyApplyVolume(); if (v.paused) void v.play().catch(() => undefined); if (!v.paused && v.currentTime > 0.2) { v.volume = ${ytVolume}; v.muted = ${ytVolume === 0}; } return { time: v.currentTime, paused: v.paused, muted: v.muted }; })()`)
+ const value = await guardedEvaluate(ytWindow, `(() => { window.__leafyVolume = ${ytVolume}; const v = document.querySelector('video'); if (!v) return { time: 0, paused: true }; if (typeof window.__leafyApplyVolume === 'function') window.__leafyApplyVolume(); if (v.paused) void v.play().catch(() => undefined); if (!v.paused && v.currentTime > 0.2) { v.volume = ${ytVolume}; v.muted = ${ytVolume === 0}; } return { time: v.currentTime, paused: v.paused, muted: v.muted }; })()`)
  if (value && !value.paused && Number(value.time) > 0.2) clearInterval(nudge)
  } catch { /* the page is still navigating */ } finally {
  nudgeBusy = false
@@ -583,13 +583,13 @@ function youtubeCommand(command, payload) {
   const js = command === 'pause'
     ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; v.pause(); return 'paused' })()"
     : command === 'play'
-      ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; const level = Number(window.__leefyVolume); if (Number.isFinite(level)) { v.volume = Math.max(0, Math.min(1, level)); v.muted = level === 0; } void v.play().catch(() => undefined); return 'playing' })()"
+      ? "(() => { const v = document.querySelector('video'); if (!v) return 'none'; const level = Number(window.__leafyVolume); if (Number.isFinite(level)) { v.volume = Math.max(0, Math.min(1, level)); v.muted = level === 0; } void v.play().catch(() => undefined); return 'playing' })()"
       : command === 'seek'
         ? `(() => { const v = document.querySelector('video'); if (!v) return null; v.currentTime = ${seconds}; return { time: v.currentTime } })()`
         : command === 'rate'
  ? `(() => { const v = document.querySelector('video'); if (!v) return null; v.playbackRate = ${rate}; v.preservesPitch = true; return { rate: v.playbackRate } })()`
  : command === 'volume'
-          ? `(() => { window.__leefyVolume = ${volume}; const v = document.querySelector('video'); if (v) { v.volume = ${volume}; v.muted = ${volume === 0} } if (typeof window.__leefyApplyVolume === 'function') window.__leefyApplyVolume(); return v ? { volume: v.volume, muted: v.muted } : null })()`
+          ? `(() => { window.__leafyVolume = ${volume}; const v = document.querySelector('video'); if (v) { v.volume = ${volume}; v.muted = ${volume === 0} } if (typeof window.__leafyApplyVolume === 'function') window.__leafyApplyVolume(); return v ? { volume: v.volume, muted: v.muted } : null })()`
           : `(() => {
               const v = document.querySelector('video')
               const text = document.body ? document.body.innerText.slice(0, 4000) : ''
@@ -651,7 +651,7 @@ function registerMediaKeys() {
       const ok = globalShortcut.register(accelerator, () => {
         const win = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents && !candidate.webContents.isDestroyed())
         if (!win) return
-        win.webContents.send('leefy:media-key', command)
+        win.webContents.send('leafy:media-key', command)
       })
       if (!ok) logLine(`media-key ${accelerator} unavailable`)
     } catch (error) {
@@ -667,7 +667,7 @@ function registerMediaKeys() {
  * attempts simply fail and are retried quietly, so the player never notices. */
 const DISCORD_CLIENT_ID = '1578127748428206321'
 const GITHUB_URL = process.env.LEAFY_GITHUB_URL || process.env.LEEFY_GITHUB_URL || 'https://github.com/skv1nz/leafy'
-const LEEFY_ART_URL = 'https://i.ibb.co/sdSsQBPQ/leefy.png'
+const LEAFY_ART_URL = 'https://i.ibb.co/sdSsQBPQ/leefy.png'
 const updater = createUpdater({
   app,
   net,
@@ -730,7 +730,7 @@ function discordActivity() {
  details: 'Leafy',
  state: english ? 'Music player' : 'Музыкальный плеер',
  assets: {
- large_image: LEEFY_ART_URL,
+ large_image: LEAFY_ART_URL,
  large_text: 'Leafy',
  large_url: GITHUB_URL,
  },
@@ -748,10 +748,10 @@ function discordActivity() {
  details: String(state.title).slice(0, 128),
  state: line || (english ? 'Now playing' : 'Сейчас играет'),
  assets: {
- large_image: cover || LEEFY_ART_URL,
+ large_image: cover || LEAFY_ART_URL,
  large_text: String(state.album || state.artist || 'Leafy').slice(0, 128),
  ...(cover ? {} : { large_url: GITHUB_URL }),
- small_image: LEEFY_ART_URL,
+ small_image: LEAFY_ART_URL,
  small_text: 'Leafy',
  small_url: GITHUB_URL,
  },
@@ -889,7 +889,7 @@ function sendTrayCommand(command) {
     app.quit()
     return
   }
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('leefy:tray-command', command)
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('leafy:tray-command', command)
 }
 
 function trayMenu() {
@@ -990,7 +990,7 @@ function createTrayWindow() {
   })
   trayWindow.on('closed', () => { trayWindow = null })
   trayWindow.webContents.on('did-finish-load', () => {
-    if (trayState && trayWindow && !trayWindow.isDestroyed()) trayWindow.webContents.send('leefy:tray-state', trayState)
+    if (trayState && trayWindow && !trayWindow.isDestroyed()) trayWindow.webContents.send('leafy:tray-state', trayState)
   })
   return trayWindow
 }
@@ -1072,7 +1072,7 @@ function createWindow() {
       // hidden YouTube window below stays unthrottled because it is never audible to the user.
       backgroundThrottling: true,
       spellcheck: false,
-      additionalArguments: [`--leefy-media-port=${mediaPort}`],
+      additionalArguments: [`--leafy-media-port=${mediaPort}`],
     },
   })
 
@@ -1167,7 +1167,7 @@ app.on('second-instance', () => { showMainWindow() })
     await startMediaProxy()
  // First launch has no cache: answer the first hover from the bundled id and refresh it now.
 
-    ipcMain.handle('leefy:save-file', async (event, payload) => {
+    ipcMain.handle('leafy:save-file', async (event, payload) => {
       try {
         const name = path.basename(String(payload && payload.name ? payload.name : 'Leafy track.mp3'))
         const mime = String(payload && payload.mime ? payload.mime : 'application/octet-stream')
@@ -1193,14 +1193,14 @@ app.on('second-instance', () => { showMainWindow() })
       }
     })
 
-    ipcMain.handle('leefy:yt', async (_event, command, payload) => {
+    ipcMain.handle('leafy:yt', async (_event, command, payload) => {
     if (command === 'open') { openYouTube(String(payload && payload.videoId ? payload.videoId : ''), Number(payload && payload.volume)); return { ok: true } }
     // A separate request, so opening a song never waits for (or depends on) this answer.
     if (command === 'probe') return probeYouTubeVideo(String(payload && payload.videoId ? payload.videoId : ''))
     return youtubeCommand(String(command), payload)
   })
 
-  ipcMain.handle('leefy:discord', async (_event, payload) => {
+  ipcMain.handle('leafy:discord', async (_event, payload) => {
  try {
   if (!payload || !payload.enabled) {
    discordStop()
@@ -1226,7 +1226,7 @@ app.on('second-instance', () => { showMainWindow() })
  }
 })
 
-ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
+ipcMain.handle('leafy:sc-client-id', async (_event, force) => {
  try {
  const clientId = await soundcloudClientId(Boolean(force))
  return clientId ? { ok: true, clientId } : { ok: false, error: 'SoundCloud client id not found' }
@@ -1235,24 +1235,24 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
  }
  })
 
- ipcMain.on('leefy:version', (event) => { event.returnValue = app.getVersion() })
- ipcMain.handle('leefy:update-check', async (_event, force) => updater.check(Boolean(force)))
- ipcMain.handle('leefy:update-download', async () => updater.download())
- ipcMain.handle('leefy:update-install', async (_event, restart) => updater.install(Boolean(restart)))
+ ipcMain.on('leafy:version', (event) => { event.returnValue = app.getVersion() })
+ ipcMain.handle('leafy:update-check', async (_event, force) => updater.check(Boolean(force)))
+ ipcMain.handle('leafy:update-download', async () => updater.download())
+ ipcMain.handle('leafy:update-install', async (_event, restart) => updater.install(Boolean(restart)))
 
  // Playback state flows one way: main renderer -> tray popup. Commands flow the other way and
  // are handled by the same store actions as the main window, so a tray click can never fork the
  // queue or start a second audio element.
- ipcMain.on('leefy:tray-state', (event, raw) => {
+ ipcMain.on('leafy:tray-state', (event, raw) => {
    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return
    trayState = sanitizeTrayState(raw)
    refreshTray()
    if (trayWindow && !trayWindow.isDestroyed() && !trayWindow.webContents.isLoading()) {
-     trayWindow.webContents.send('leefy:tray-state', trayState)
+     trayWindow.webContents.send('leafy:tray-state', trayState)
    }
  })
 
- ipcMain.on('leefy:tray-progress', (event, raw) => {
+ ipcMain.on('leafy:tray-progress', (event, raw) => {
    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents || !trayState) return
    const position = Number(raw && raw.position)
    const duration = Number(raw && raw.duration)
@@ -1262,29 +1262,29 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
      duration: Number.isFinite(duration) && duration > 0 ? duration : trayState.duration,
    }
    if (trayWindow && !trayWindow.isDestroyed()) {
-     trayWindow.webContents.send('leefy:tray-progress', { position: trayState.position, duration: trayState.duration })
+     trayWindow.webContents.send('leafy:tray-progress', { position: trayState.position, duration: trayState.duration })
    }
  })
 
- ipcMain.on('leefy:tray-ready', (event) => {
+ ipcMain.on('leafy:tray-ready', (event) => {
    if (!trayWindow || trayWindow.isDestroyed() || event.sender !== trayWindow.webContents) return
-   if (trayState) trayWindow.webContents.send('leefy:tray-state', trayState)
+   if (trayState) trayWindow.webContents.send('leafy:tray-state', trayState)
  })
 
- ipcMain.on('leefy:tray-command', (event, command) => {
+ ipcMain.on('leafy:tray-command', (event, command) => {
    if (!trayWindow || trayWindow.isDestroyed() || event.sender !== trayWindow.webContents) return
    if (!['toggle', 'next', 'prev', 'open', 'close', 'quit'].includes(command)) return
    sendTrayCommand(command)
  })
 
- ipcMain.handle('leefy:fullscreen', (event, on) => {
+ ipcMain.handle('leafy:fullscreen', (event, on) => {
   const win = BrowserWindow.fromWebContents(event.sender)
   if (!win || win.isDestroyed()) return { ok: false, active: false }
   win.setFullScreen(Boolean(on))
   return { ok: true, active: win.isFullScreen() }
  })
 
- ipcMain.handle('leefy:open-external', async (_event, rawUrl) => {
+ ipcMain.handle('leafy:open-external', async (_event, rawUrl) => {
   try {
    const url = new URL(String(rawUrl || ''))
    if (url.protocol !== 'https:' || !(url.hostname === 'github.com' || url.hostname.endsWith('.github.com'))) {
@@ -1297,7 +1297,7 @@ ipcMain.handle('leefy:sc-client-id', async (_event, force) => {
   }
  })
 
- ipcMain.handle('leefy:http', async (_event, request) => {
+ ipcMain.handle('leafy:http', async (_event, request) => {
     try {
       const url = new URL(String(request && request.url ? request.url : ''))
       if (url.protocol !== 'https:' || !hostAllowed(url.hostname)) {

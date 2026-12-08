@@ -1,3 +1,4 @@
+// Legacy name kept so a stored background survives the rename.
 const DB_NAME = 'leefy.media.v1'
 const STORE = 'backgrounds'
 const KEY = 'gif'

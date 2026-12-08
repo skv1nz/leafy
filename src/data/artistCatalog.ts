@@ -24,7 +24,7 @@ export type ArtistStat = { source: SourceId; followers?: number; listeners?: num
 
 type CatalogPull = { tracks: Track[]; avatar?: string; source: SourceId; followers?: number; listeners?: number }
 
-const CACHE_KEY = 'leefy.artistcatalog.v12'
+const CACHE_KEY = 'leafy.artistcatalog.v12'
 const CACHE_TTL = 6 * 60 * 60 * 1000
 const CACHE_LIMIT = 8
 const SOURCE_TIMEOUT = 7000
@@ -562,17 +562,17 @@ export function mergeCatalog(name: string, pulls: CatalogPull[], cloudPlayable: 
 
 export function readCatalogCache(): Record<string, ArtistCatalog> {
   try {
-    localStorage.removeItem('leefy.artistcatalog.v1')
-    localStorage.removeItem('leefy.artistcatalog.v2')
-    localStorage.removeItem('leefy.artistcatalog.v3')
-    localStorage.removeItem('leefy.artistcatalog.v4')
-    localStorage.removeItem('leefy.artistcatalog.v5')
-    localStorage.removeItem('leefy.artistcatalog.v6')
-    localStorage.removeItem('leefy.artistcatalog.v7')
-    localStorage.removeItem('leefy.artistcatalog.v8')
-localStorage.removeItem('leefy.artistcatalog.v9')
- localStorage.removeItem('leefy.artistcatalog.v10')
- localStorage.removeItem('leefy.artistcatalog.v11')
+    localStorage.removeItem('leafy.artistcatalog.v1')
+    localStorage.removeItem('leafy.artistcatalog.v2')
+    localStorage.removeItem('leafy.artistcatalog.v3')
+    localStorage.removeItem('leafy.artistcatalog.v4')
+    localStorage.removeItem('leafy.artistcatalog.v5')
+    localStorage.removeItem('leafy.artistcatalog.v6')
+    localStorage.removeItem('leafy.artistcatalog.v7')
+    localStorage.removeItem('leafy.artistcatalog.v8')
+localStorage.removeItem('leafy.artistcatalog.v9')
+ localStorage.removeItem('leafy.artistcatalog.v10')
+ localStorage.removeItem('leafy.artistcatalog.v11')
     const raw = localStorage.getItem(CACHE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as Record<string, ArtistCatalog>

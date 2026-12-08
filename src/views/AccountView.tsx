@@ -273,7 +273,7 @@ function AccountDashboard() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `leefy-account-${account.email.replace(/[^a-z0-9]+/gi, '-')}.json`
+    link.download = `leafy-account-${account.email.replace(/[^a-z0-9]+/gi, '-')}.json`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 2000)
     flash(t('account.exported'))

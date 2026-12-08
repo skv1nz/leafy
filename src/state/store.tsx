@@ -41,7 +41,7 @@ type YouTubeState = {
  * next source in the chain still gets its turn.
  */
 async function waitYouTubeStart(timeoutMs = 10000): Promise<boolean> {
-  const bridge = window.leefy?.yt
+  const bridge = window.leafy?.yt
   if (!bridge) return false
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
@@ -79,10 +79,10 @@ export type SourceStatusMap = Record<'spotify' | 'soundcloud' | 'yandex' | 'itun
 
 export type Credentials = { spotify: string; soundcloud: string; yandex: string }
 
-const STORAGE_KEY = 'leefy.v1'
+const STORAGE_KEY = 'leafy.v1'
 // Playback spot lives outside the React state: it is written every few seconds while music plays
 // and must never re-render anything.
-const RESUME_KEY = 'leefy.resume.v1'
+const RESUME_KEY = 'leafy.resume.v1'
 
 /** Resolve the next stream while the current one plays, so a skip does not wait for the API. */
 function warmStream(track: Track, credentials: Credentials) {
@@ -707,7 +707,7 @@ useEffect(() => {
     // Stop the old video before preparing the next voice, but keep the hidden window warm: a
     // window destroy + a fresh YouTube page load was the slowest part of changing tracks. Pausing
     // is an immediate IPC call and the next video reuses the same page.
-    try { await window.leefy?.yt?.('pause') } catch { /* no window */ }
+    try { await window.leafy?.yt?.('pause') } catch { /* no window */ }
     if (request !== playRequestRef.current) return
     playQualifiedRef.current = null
     listenSessionRef.current = {
@@ -769,7 +769,7 @@ useEffect(() => {
           // YouTube plays in its own window, so there is no audio element here to prepare; the
           // player bar follows that window's clock through ytClock instead of the engine.
           const videoId = candidate.id.replace(/^yt-/, '')
-          const bridge = window.leefy?.yt
+          const bridge = window.leafy?.yt
           if (!videoId || !bridge) continue
           // A previous engine track must not keep playing under the video.
           engine.stop()
@@ -838,7 +838,7 @@ useEffect(() => {
             if (!engine.isPlaying()) return
             throw new Error('stream stalled: ' + candidate.source)
           }
-    performance.measure('leefy:play-start', { start: playStarted, end: performance.now() })
+    performance.measure('leafy:play-start', { start: playStarted, end: performance.now() })
           played = true
           setDuration(length)
           setPlaying(true)
@@ -893,7 +893,7 @@ useEffect(() => {
 
 // The countdown and both "stop after..." modes end the same way: silence, then forget the timer.
  const stopForSleep = useCallback(() => {
- if (youtubeRef.current) void window.leefy?.yt?.('pause')
+ if (youtubeRef.current) void window.leafy?.yt?.('pause')
  engine.pause()
  setPlaying(false)
  setSleepAt(null)
@@ -929,7 +929,7 @@ useEffect(() => {
  if (repeatRef.current === 'off' && direction === 1 && index === order.length - 1) {
  // The last track of the queue can live in the YouTube window, where pause() on the
  // engine would leave it playing while the bar claims silence.
- if (youtubeRef.current) void window.leefy?.yt?.('pause')
+ if (youtubeRef.current) void window.leafy?.yt?.('pause')
  engine.pause()
  setPlaying(false)
  return
@@ -1014,7 +1014,7 @@ useEffect(() => {
     if (!youtubeVideo) return
     let alive = true
     const tick = async () => {
-      const answer = await window.leefy?.yt?.('state') as { ok?: boolean; value?: YouTubeState } | undefined
+      const answer = await window.leafy?.yt?.('state') as { ok?: boolean; value?: YouTubeState } | undefined
       if (!alive || !answer) return
       if (answer.ok === false) {
         // The user closed the YouTube window: the player must not keep pretending it is playing.
@@ -1042,7 +1042,7 @@ useEffect(() => {
  ytClock.duration = durationRef.current
  ytEndedRef.current = youtubeVideo
  setPlaying(true)
- void window.leefy?.yt?.('open', { videoId: youtubeVideo })
+ void window.leafy?.yt?.('open', { videoId: youtubeVideo })
  } else {
  const track = currentRef.current
  const list = queueRef.current
@@ -1055,7 +1055,7 @@ useEffect(() => {
  setYouTubeVideo(null)
  setPlaying(false)
  failedRef.current = track?.id ?? null
- void window.leefy?.yt?.('close')
+ void window.leafy?.yt?.('close')
  } else {
  goTo(1)
  }
@@ -1071,7 +1071,7 @@ useEffect(() => {
         resetYtClock()
         setYouTubeVideo(null)
         setPlaying(false)
-        void window.leefy?.yt?.('close')
+        void window.leafy?.yt?.('close')
         if (failed) setPlayError(failed.id)
         return
       }
@@ -1083,7 +1083,7 @@ useEffect(() => {
         resetYtClock()
         setYouTubeVideo(null)
         setPlaying(false)
-        void window.leefy?.yt?.('close')
+        void window.leafy?.yt?.('close')
         goTo(1)
         return
       }
@@ -1092,12 +1092,12 @@ useEffect(() => {
       // The video element appears a moment after the window opens, so the first volume command can
       // miss it. Re-asserting the slider level here also clears YouTube's own mute state.
       if ((state.muted && volumeRef.current > 0) || (Number.isFinite(level) && Math.abs(level - volumeRef.current) > 0.02)) {
-        void window.leefy?.yt?.('volume', { value: volumeRef.current })
+        void window.leafy?.yt?.('volume', { value: volumeRef.current })
       }
  const rate = Number(state.rate)
  // A freshly loaded video starts at 1x: re-assert the chosen speed on every poll.
  if (Number.isFinite(rate) && Math.abs(rate - playbackRateRef.current) > 0.01) {
- void window.leefy?.yt?.('rate', { rate: playbackRateRef.current })
+ void window.leafy?.yt?.('rate', { rate: playbackRateRef.current })
  }
       const length = Number(state.duration)
       if (Number.isFinite(length) && length > 0) {
@@ -1110,8 +1110,8 @@ useEffect(() => {
         // Repeat-one is normally handled by the engine; a YouTube video has no engine, so it
         // restarts in place instead of skipping to the next song.
         if (repeatRef.current === 'one') {
-          void window.leefy?.yt?.('seek', { seconds: 0 })
-          void window.leefy?.yt?.('play')
+          void window.leafy?.yt?.('seek', { seconds: 0 })
+          void window.leafy?.yt?.('play')
           setYtClock(0, true)
           ytEndedRef.current = null
           setPlaying(true)
@@ -1128,12 +1128,12 @@ useEffect(() => {
   // The volume slider drives the engine's gain; the YouTube window has its own <video> volume.
   useEffect(() => {
     if (!youtubeVideo) return
-    void window.leefy?.yt?.('volume', { value: persisted.volume })
+    void window.leafy?.yt?.('volume', { value: persisted.volume })
   }, [persisted.volume, youtubeVideo])
 
  useEffect(() => {
  if (!youtubeVideo) return
- void window.leefy?.yt?.('rate', { rate: persisted.playbackRate })
+ void window.leafy?.yt?.('rate', { rate: persisted.playbackRate })
  }, [persisted.playbackRate, youtubeVideo])
   const artistNameRef = useRef<string | null>(null)
   const catalogRequests = useRef(new Map<string, Promise<ArtistCatalog | null>>())
@@ -1191,7 +1191,7 @@ useEffect(() => {
  }
  if (youtubeRef.current) {
       setPlaying((prev) => {
-        void window.leefy?.yt?.(prev ? 'pause' : 'play')
+        void window.leafy?.yt?.(prev ? 'pause' : 'play')
         return !prev
       })
       return
@@ -1291,7 +1291,7 @@ useEffect(() => {
     if (!track) return
     if (youtubeRef.current) {
       setYtClock(seconds)
-      void window.leefy?.yt?.('seek', { seconds })
+      void window.leafy?.yt?.('seek', { seconds })
     } else {
       engine.seek(track, seconds)
     }
@@ -1312,7 +1312,7 @@ useEffect(() => {
       window.clearInterval(timer)
       if (youtubeRef.current) {
         // The YouTube window never goes through the engine, so a fade there would silence nothing.
-        void window.leefy?.yt?.('pause')
+        void window.leafy?.yt?.('pause')
         setPlaying(false)
         setSleepAt(null)
  setSleepMode(null)
@@ -1445,7 +1445,7 @@ const closeYouTube = useCallback(() => {
     resetYtClock()
     setYouTubeVideo(null)
     setPlaying(false)
-    void window.leefy?.yt?.('close')
+    void window.leafy?.yt?.('close')
   }, [])
 
   const resolveTrack = useCallback(
@@ -1749,7 +1749,7 @@ const value: StoreValue = {
       youtubeRef.current = null
       ytEndedRef.current = null
       resetYtClock()
-      void window.leefy?.yt?.('close')
+      void window.leafy?.yt?.('close')
       setCurrent(null)
  setQueue(CATALOG)
  queueRef.current = CATALOG
@@ -1854,7 +1854,7 @@ const value: StoreValue = {
   const mediaKeys = useRef({ toggle: togglePlay, next: () => goTo(1), prev: () => goTo(-1) })
   mediaKeys.current = { toggle: togglePlay, next: () => goTo(1), prev: () => goTo(-1) }
   useEffect(() => {
-    const off = window.leefy?.onMediaKey?.((command) => {
+    const off = window.leafy?.onMediaKey?.((command) => {
       if (command === 'next') mediaKeys.current.next()
       else if (command === 'prev') mediaKeys.current.prev()
       else mediaKeys.current.toggle()
@@ -1865,7 +1865,7 @@ const value: StoreValue = {
  // for the progress bar. Discord accepts five updates per twenty seconds, so a faster beat
  // would only buy rate limiting.
  useEffect(() => {
- const bridge = window.leefy?.discord
+ const bridge = window.leafy?.discord
  if (!bridge) return
  if (!persisted.discordRpc) {
  void bridge({ enabled: false })

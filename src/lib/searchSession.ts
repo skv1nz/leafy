@@ -16,7 +16,7 @@ export type SearchSnapshot = {
  scroll: number
 }
 
-const KEY = 'leefy.search.v1'
+const KEY = 'leafy.search.v1'
 const LIMIT = 90
 let memory: SearchSnapshot | null | undefined
 let timer = 0

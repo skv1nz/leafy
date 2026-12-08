@@ -5,6 +5,7 @@ import type { Track } from '../data/types'
  * original compressed bytes (not decoded PCM): a five-minute MP3 is ~5 MB instead of ~50 MB,
  * it starts instantly from a blob URL, and it survives a full restart.
  */
+// Legacy name kept so downloads made before the rename stay available.
 const DB_NAME = 'leefy.offline.v1'
 const STORE = 'tracks'
 const VERSION = 2

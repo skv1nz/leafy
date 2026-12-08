@@ -1,6 +1,7 @@
 // Synthesised tracks are deterministic: the same seed always produces the same minute and a half of
 // audio. That makes them worth keeping between launches — the second listen of a track then costs a
 // twenty-millisecond read instead of half a second of DSP on every core.
+// Kept under the legacy name on purpose: renaming the database would orphan every cached track.
 const DB_NAME = 'leefy.audio'
 const STORE = 'tracks'
 const DB_VERSION = 1

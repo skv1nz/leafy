@@ -217,11 +217,11 @@ this.analyser.fftSize = 1024
     const restored = await readCachedAudio(track.id, this.ensureContext())
     if (restored) {
       this.remember(track, restored)
-      performance.measure('leefy:audio-restored', { start: started, end: performance.now() })
+      performance.measure('leafy:audio-restored', { start: started, end: performance.now() })
       return restored
     }
     const buffer = await renderTrackAudio(track)
-    performance.measure('leefy:render-track', { start: started, end: performance.now() })
+    performance.measure('leafy:render-track', { start: started, end: performance.now() })
     this.remember(track, buffer)
     scheduleCacheWrite(track.id, buffer)
     return buffer

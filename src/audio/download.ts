@@ -231,7 +231,7 @@ export async function prepareSourceForCache(
 }
 
 export async function saveDownload(result: DownloadResult, name: string): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }> {
-  const bridge = window.leefy?.saveFile
+  const bridge = window.leafy?.saveFile
   if (bridge) {
     return bridge({ name, mime: result.mime, data: result.bytes })
   }

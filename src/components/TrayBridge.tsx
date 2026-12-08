@@ -17,7 +17,7 @@ export function TrayBridge() {
   durationRef.current = duration
 
   useEffect(() => {
-    const bridge = window.leefy
+    const bridge = window.leafy
     if (!bridge || !bridge.trayState) return
     const track = currentRef.current
     const total = youtubeRef.current
@@ -37,7 +37,7 @@ export function TrayBridge() {
   }, [current?.id, playing, duration, youtubeVideo])
 
   useEffect(() => {
-    const bridge = window.leefy
+    const bridge = window.leafy
     if (!bridge || !bridge.trayProgress) return
     const timer = window.setInterval(() => {
       const track = currentRef.current
@@ -54,7 +54,7 @@ export function TrayBridge() {
   }, [])
 
   useEffect(() => {
-    const bridge = window.leefy
+    const bridge = window.leafy
     if (!bridge || !bridge.onTrayCommand) return
     return bridge.onTrayCommand((command) => {
       if (command === 'toggle') togglePlay()

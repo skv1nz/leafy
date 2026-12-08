@@ -100,7 +100,7 @@ export function SettingsView() {
   const [updatePercent, setUpdatePercent] = useState(0)
 
   const downloadUpdate = async () => {
-    const bridge = window.leefy?.updateDownload
+    const bridge = window.leafy?.updateDownload
     if (!bridge) return
     setUpdatePhase('downloading')
     setUpdatePercent(0)
@@ -120,9 +120,9 @@ export function SettingsView() {
   }
 
   const checkUpdate = async (force = true) => {
-    const bridge = window.leefy?.updateCheck
+    const bridge = window.leafy?.updateCheck
     if (!bridge) {
-      setUpdate({ ok: false, configured: false, currentVersion: window.leefy?.version ?? '0.2.0', available: false })
+      setUpdate({ ok: false, configured: false, currentVersion: window.leafy?.version ?? '0.2.0', available: false })
       return
     }
     setUpdateBusy(true)
@@ -140,7 +140,7 @@ export function SettingsView() {
         setUpdatePhase('idle')
       }
     } catch (error) {
-      setUpdate({ ok: false, currentVersion: window.leefy?.version ?? '0.2.0', available: false, error: error instanceof Error ? error.message : String(error) })
+      setUpdate({ ok: false, currentVersion: window.leafy?.version ?? '0.2.0', available: false, error: error instanceof Error ? error.message : String(error) })
       setUpdatePhase('idle')
     } finally {
       setUpdateBusy(false)
@@ -148,7 +148,7 @@ export function SettingsView() {
   }
 
   useEffect(() => {
-    const off = window.leefy?.onUpdateProgress?.((progress) => {
+    const off = window.leafy?.onUpdateProgress?.((progress) => {
       if (progress.phase === 'download') {
         setUpdatePhase('downloading')
         setUpdatePercent(Math.max(0, Math.min(100, Number(progress.percent) || 0)))
@@ -165,13 +165,21 @@ export function SettingsView() {
     return () => { if (off) off() }
   }, [])
 
-  const restartUpdate = async () => {
-    const bridge = window.leefy?.updateInstall
-    if (!bridge) return
-    setUpdatePhase('installing')
+  // One press: fetch the payload, swap it in and let the helper relaunch the player.
+  const applyUpdate = async () => {
+    const download = window.leafy?.updateDownload
+    const install = window.leafy?.updateInstall
+    if (!download || !install) return
+    setUpdatePhase('downloading')
+    setUpdatePercent(0)
     try {
-      const result = await bridge(true)
-      if (!result.ok) setUpdatePhase('error')
+      const staged = await download()
+      if (!staged.ok) { setUpdatePhase('error'); return }
+      if (!staged.ready) { setUpdatePhase('idle'); return }
+      setUpdatePhase('installing')
+      setUpdatePercent(100)
+      const applied = await install(true)
+      if (!applied.ok) setUpdatePhase('error')
     } catch {
       setUpdatePhase('error')
     }
@@ -733,19 +741,13 @@ export function SettingsView() {
           </p>
         </div>
         <div className="panel__actions">
-          {update?.available && updatePhase === 'ready' && (
-            <button className="btn btn--primary" onClick={() => void restartUpdate()}>
-              {t('settings.updateRestart')}
-            </button>
-          )}
-          {update?.available && updatePhase === 'idle' && (
-            <button className="btn btn--primary" onClick={() => void downloadUpdate()}>
-              {t('settings.updateDownload')}
-            </button>
-          )}
-          {update?.available && updatePhase === 'error' && (
-            <button className="btn btn--primary" onClick={() => void downloadUpdate()}>
-              {t('settings.updateRetry')}
+          {update?.available && (
+            <button
+              className="btn btn--primary"
+              onClick={() => void applyUpdate()}
+              disabled={updatePhase === 'installing'}
+            >
+              {updatePhase === 'installing' ? t('settings.updateInstalling') : t('settings.updateApply')}
             </button>
           )}
           <button className="btn" onClick={() => void checkUpdate(true)} disabled={updateBusy}>
@@ -760,7 +762,7 @@ export function SettingsView() {
           <p className="note note--wide">{t('settings.aboutBody')}</p>
         </div>
         <div className="panel__actions">
-          <span className="version">Leafy v{update?.currentVersion ?? window.leefy?.version ?? '0.2.0'}</span>
+          <span className="version">Leafy v{update?.currentVersion ?? window.leafy?.version ?? '0.2.0'}</span>
           <button className="btn btn--danger" onClick={resetData}>{t('settings.clearData')}</button>
         </div>
       </section>

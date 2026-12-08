@@ -2,9 +2,9 @@ export function mediaProxyUrl(remoteUrl?: string): string | undefined {
   if (!remoteUrl) return undefined
   // A browser/phone build is served by the little helper server, whose proxy is same-origin:
   // no second port, no CORS preflight for audio.
-  const base = window.leefy?.mediaProxyBase
+  const base = window.leafy?.mediaProxyBase
   if (base) return `${base}?u=${encodeURIComponent(remoteUrl)}`
-  const port = window.leefy?.mediaPort
+  const port = window.leafy?.mediaPort
   if (!port) return remoteUrl
   if (/^http:\/\/127\.0\.0\.1:\d+\/proxy/.test(remoteUrl)) return remoteUrl
   return `http://127.0.0.1:${port}/proxy?u=${encodeURIComponent(remoteUrl)}`

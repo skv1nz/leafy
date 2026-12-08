@@ -7,7 +7,7 @@ const cache = new Map<string, Artwork>()
 
 // Covers are deterministic for a seed, so the generated JPEGs are kept on disk. The next launch
 // paints them straight from storage instead of drawing, reading back and encoding every cover.
-const STORE_KEY = 'leefy.art.v1'
+const STORE_KEY = 'leafy.art.v1'
 const STORE_LIMIT = 60
 const stored = new Map<string, Artwork>()
 let storeLoaded = false

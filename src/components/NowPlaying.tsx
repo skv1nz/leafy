@@ -549,7 +549,7 @@ export function NowPlaying() {
     if (!full) return
     // The in-app overlay is not the same thing as a borderless window: entering native full
     // screen removes the Windows title bar, and the close button is the visible way back.
-    void window.leefy?.fullscreen?.(true)
+    void window.leafy?.fullscreen?.(true)
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       // Sheets live above the cinema; their own Escape handler closes them first.
@@ -559,7 +559,7 @@ export function NowPlaying() {
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
-      void window.leefy?.fullscreen?.(false)
+      void window.leafy?.fullscreen?.(false)
     }
   }, [full])
 

@@ -96,7 +96,7 @@ function createUpdater({ app, net, log, notify }) {
   const logLine = (message) => { try { log(message) } catch { /* logging is best effort */ } }
 
   function sendProgress(payload) {
-    try { if (typeof notify === 'function') notify('leefy:update-progress', payload) } catch { /* window may be gone */ }
+    try { if (typeof notify === 'function') notify('leafy:update-progress', payload) } catch { /* window may be gone */ }
   }
 
   async function readPending() {
@@ -209,7 +209,7 @@ function createUpdater({ app, net, log, notify }) {
     if (!app.isPackaged && !ALLOW_DEV) throw new Error('updates are disabled in development')
     const pkg = path.join(target, 'package.json')
     await fs.promises.access(pkg, fs.constants.R_OK)
-    const probe = path.join(target, `.leefy-write-${process.pid}`)
+    const probe = path.join(target, `.leafy-write-${process.pid}`)
     await fs.promises.writeFile(probe, '')
     await fs.promises.unlink(probe)
   }
@@ -304,7 +304,7 @@ $stage = '${q(pending.stage)}'
 $exe = '${q(pending.exe)}'
 $pendingFile = '${q(pendingPath())}'
 $logFile = '${q(path.join(updatesDir(), 'update.log'))}'
-$backup = $target + '.leefy-old'
+$backup = $target + '.leafy-old'
 $relaunch = ${relaunch ? 1 : 0}
 function Write-Log([string]$line) {
   try { Add-Content -LiteralPath $logFile -Value ((Get-Date).ToString('s') + ' ' + $line) -Encoding utf8 } catch {}

@@ -102,7 +102,7 @@ export function Rail() {
             <em>{signedIn ? t('account.openProfile') : t('account.localBadge')}</em>
           </span>
         </button>
-        <span className="rail__version">v{window.leefy?.version ?? '0.2.3'}</span>
+        <span className="rail__version">v{window.leafy?.version ?? '0.2.3'}</span>
       </div>
     </nav>
   )

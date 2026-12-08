@@ -102,16 +102,16 @@ type DesktopBridge = {
 
 declare global {
   interface Window {
-    leefy?: Partial<DesktopBridge>
+    leafy?: Partial<DesktopBridge>
   }
 }
 
 export function isDesktop(): boolean {
-  return Boolean(window.leefy && window.leefy.desktop)
+  return Boolean(window.leafy && window.leafy.desktop)
 }
 
 export async function httpText(request: NetRequest): Promise<string> {
-  const bridge = window.leefy && window.leefy.http
+  const bridge = window.leafy && window.leafy.http
   if (bridge) {
     const response = await bridge(request)
     if (response.error) throw new Error(response.error)

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store'
 import type { UpdateStatus } from '../lib/net'
 
-const SNOOZE_KEY = 'leefy.update.snooze.v1'
+const SNOOZE_KEY = 'leafy.update.snooze.v1'
 const SNOOZE_MS = 3 * 24 * 60 * 60 * 1000
 
 type Phase =
@@ -42,7 +42,7 @@ export function UpdateBanner() {
   const started = useRef('')
 
   useEffect(() => {
-    const bridge = window.leefy?.updateCheck
+    const bridge = window.leafy?.updateCheck
     if (!bridge) return
     let alive = true
     const check = () => {
@@ -63,7 +63,7 @@ export function UpdateBanner() {
   }, [])
 
   useEffect(() => {
-    const off = window.leefy?.onUpdateProgress?.((progress) => {
+    const off = window.leafy?.onUpdateProgress?.((progress) => {
       if (progress.phase === 'download') {
         setPhase({ kind: 'downloading', percent: Math.max(0, Math.min(100, Number(progress.percent) || 0)) })
       } else if (progress.phase === 'extract') {
@@ -83,7 +83,7 @@ export function UpdateBanner() {
       setPhase({ kind: 'ready', percent: 100 })
       return
     }
-    const bridge = window.leefy?.updateDownload
+    const bridge = window.leafy?.updateDownload
     if (!bridge) return
     if (started.current === update.latestVersion) return
     started.current = update.latestVersion || 'update'
@@ -110,7 +110,7 @@ export function UpdateBanner() {
   }
 
   const retry = () => {
-    const bridge = window.leefy?.updateDownload
+    const bridge = window.leafy?.updateDownload
     if (!bridge) return
     started.current = version || 'update'
     setPhase({ kind: 'downloading', percent: 0 })
@@ -128,7 +128,7 @@ export function UpdateBanner() {
   }
 
   const restart = () => {
-    const bridge = window.leefy?.updateInstall
+    const bridge = window.leafy?.updateInstall
     if (!bridge) return
     setPhase({ kind: 'installing', percent: 100 })
     void bridge(true).then((result) => {

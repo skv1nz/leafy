@@ -5,7 +5,7 @@ export type LyricsSource = 'lrclib' | 'lyricsovh' | 'genius' | 'lyrist' | 'texty
 export type LyricsResult = { lines: LyricLine[]; source: LyricsSource; synced: boolean }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-const STORE_KEY = 'leefy.lyrics.v1'
+const STORE_KEY = 'leafy.lyrics.v1'
 const STORE_LIMIT = 64
 
 type LrclibItem = {

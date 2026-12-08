@@ -13,7 +13,7 @@ let publicClientId = ''
 export async function getSoundcloudClientId(force = false): Promise<string | undefined> {
  if (!force && publicClientId) return publicClientId
  try {
- const result = await window.leefy?.soundcloudClientId?.(force) as { ok?: boolean; clientId?: string } | undefined
+ const result = await window.leafy?.soundcloudClientId?.(force) as { ok?: boolean; clientId?: string } | undefined
  if (result?.ok && result.clientId) {
  publicClientId = result.clientId
  return publicClientId

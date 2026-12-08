@@ -63,7 +63,7 @@ function safeTarget(raw) {
    website: fetch() hits CORS, SoundCloud has no client id, and the local media proxy is
    unreachable. The shim keeps every call the same shape the renderer already expects. */
 const BRIDGE = `<script>
-window.leefy = window.leefy || {
+window.leafy = window.leafy || {
   desktop: false,
   platform: 'web',
   mediaProxyBase: '/proxy',

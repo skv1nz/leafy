@@ -7,6 +7,10 @@ import './account.css'
 import './download.css'
 import { App } from './App'
 import { StoreProvider } from './state/store'
+import { migrateLegacyStorage } from './lib/rebrand'
+
+// Runs before the first render: the store reads its key during this pass.
+migrateLegacyStorage()
 
 // Phone browsers report window.innerHeight without the bottom toolbar, but 100dvh still measures
 // the taller layout viewport on some Chrome builds: the rail then slid under the toolbar. Measure
