@@ -168,7 +168,10 @@ const LyricsLines = memo(function LyricsLines({ lines, activeIndex, onSeek, clas
     const top = element.scrollTop + (row.top - box.top) - (box.height / 2 - row.height / 2)
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     element.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' })
-  }, [activeIndex, lines])
+    // Only a new active line scrolls. The caller rebuilds the array on every store update, and the
+    // old dependency restarted a smooth scroll several times a second: the masked panel repainted
+    // for the whole song, which was the single largest cost of playback.
+  }, [activeIndex, lines.length])
 
   return (
     <div className={className} ref={ref} aria-live="off">

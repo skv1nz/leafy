@@ -132,7 +132,7 @@ function scheduleWindow(ctx: OfflineAudioContext, track: Track, from: number, to
   air.type = 'lowpass'
   // An offline render runs at 24 kHz, so its Nyquist limit is 12 kHz. Asking for 15.5 kHz made
  // Chromium clamp the value and log a warning on every track; sit just under the real limit instead.
- air.frequency.value = Math.min(15500, ctx.sampleRate * 0.48)
+ air.frequency.value = Math.min(12000, ctx.sampleRate * 0.48)
   master.connect(comp)
   comp.connect(air)
   air.connect(ctx.destination)

@@ -1042,7 +1042,11 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       preload: PRELOAD,
-      backgroundThrottling: false,
+      // Throttled while the window is buried or minimised: a renderer that keeps painting the
+      // backdrop behind a full-screen game is the difference between 1% and 20% of a core. Pages
+      // that are playing audio are exempt, so playback and its timers keep their cadence, and the
+      // hidden YouTube window below stays unthrottled because it is never audible to the user.
+      backgroundThrottling: true,
       spellcheck: false,
       additionalArguments: [`--leefy-media-port=${mediaPort}`],
     },

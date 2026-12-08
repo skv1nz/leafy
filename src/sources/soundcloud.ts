@@ -43,14 +43,21 @@ async function searchPage(query: string, credentials: { soundcloud: string }, of
 type SoundcloudTrack = {
   id: number
   title: string
-  user?: { username?: string }
+  user?: { username?: string; verified?: boolean }
   genre?: string
   duration: number
   artwork_url?: string
   permalink_url: string
   playback_count?: number
   created_at?: string
- publisher_metadata?: { artist?: string }
+ publisher_metadata?: { artist?: string; isrc?: string }
+ /** "ALLOW" for a public upload; "BLOCK" rows refuse every stream request. */
+ policy?: string
+ streamable?: boolean
+ /** "playable" | "preview" | "blocked" on newer API responses. */
+ access?: string
+ /** "SUB_HIGH_TIER" is a Go+ exclusive, which never streams for an anonymous listener. */
+ monetization_model?: string
 }
 
 type SoundcloudTranscoding = { url?: string; format?: { protocol?: string; mime_type?: string } }
@@ -119,8 +126,10 @@ export function findSoundcloudFullTrack(title: string, artist: string, clientId:
  url.searchParams.set('client_id', cid)
  url.searchParams.set('limit', '20')
  const found = await httpJson<{ collection?: SoundcloudSearchHit[] }>({ url: url.toString() })
- const list = (found.collection ?? []).filter((item) =>
- item?.id && item.streamable !== false && (item.policy ?? 'ALLOW') !== 'BLOCK' && item.duration > 30000 && near(item) && ours(item))
+ const list = officialRows((found.collection ?? []).filter((item) => playableRow(item) && near(item) && ours(item)))
+ // The official upload wins when several rows match: the row with publisher metadata is the one
+ // the label posted, and it is the only one that streams at full length.
+ list.sort((a, b) => Number(Boolean(b.publisher_metadata?.artist)) - Number(Boolean(a.publisher_metadata?.artist)))
  const match = list.find((item) => normalizeTitle(item.title) === target)
  ?? list.find((item) => target.length > 3 && normalizeTitle(item.title).includes(target))
  return match ? match.id : null
@@ -153,29 +162,56 @@ export function findSoundcloudFullTrack(title: string, artist: string, clientId:
  return task
 }
 
+const CREDIT_SPLIT = /\s*(?:,|&|\+|\s+и\s+|\s+x\s+)\s*/i
+
+/**
+ * Whether a search row can play for an anonymous listener at all. SoundCloud keeps indexed pages
+ * for takedowns, blocked uploads and Go+ exclusives; those rows used to reach the player, where
+ * every attempt died on a refused stream and the song looked broken instead of unavailable.
+ */
+function playableRow(item: SoundcloudTrack): boolean {
+  if (!item.id || !item.title) return false
+  if (item.policy === 'BLOCK' || item.streamable === false) return false
+  if (item.access && item.access !== 'playable') return false
+  if (item.monetization_model === 'SUB_HIGH_TIER') return false
+  return !item.duration || item.duration > 30000
+}
+
+/**
+ * One page of results often carries the same recording several times: the official upload, a fan
+ * re-upload and a page that squatted the artist name. When two rows are the same title by the same
+ * credited artist and the same length, only the one with real metadata survives.
+ */
+function officialRows(items: SoundcloudTrack[]): SoundcloudTrack[] {
+  const rank = (item: SoundcloudTrack) =>
+    (item.publisher_metadata?.artist ? 4 : 0) + (item.user?.verified ? 2 : 0) + (item.policy === 'ALLOW' && item.streamable ? 1 : 0)
+  const bySong = new Map<string, SoundcloudTrack>()
+  for (const item of items) {
+    const credit = item.publisher_metadata?.artist || item.user?.username || ''
+    const key = `${normalizeTitle(item.title)}|${normalizeTitle(credit)}|${Math.round(item.duration / 1000)}`
+    const best = bySong.get(key)
+    if (!best || rank(item) > rank(best)) bySong.set(key, item)
+  }
+  return [...bySong.values()]
+}
+
 function toTrack(item: SoundcloudTrack): Track {
  const genre = mapItunesGenre(item.genre)
- const uploader = item.user?.username?.trim() || 'SoundCloud artist'
- // SoundCloud's metadata knows the full credit ("VILLIAN & madk1d"), while the uploader name
- // often shows only the page that posted the track.
+ // The credit SoundCloud stores for a licensed upload is authoritative; the page name is only
+ // whoever posted the file. A title prefix is never promoted into the artist: that is exactly how
+ // fan re-uploads and name squatters ended up in the library next to the real artist.
  const credit = item.publisher_metadata?.artist?.trim()
- let artist = credit || uploader
+ const uploader = item.user?.username?.trim() || 'SoundCloud artist'
+ const artist = credit || uploader
  const guest = credit?.split(/\s*(?:,|&|\+|\s+и\s+|\s+x\s+)\s*/i).map((name) => name.trim()).filter(Boolean)[0]
- let mainArtist = /^\d|^0:/.test(uploader) && guest ? guest : uploader
+ const mainArtist = credit ? guest || credit : uploader
  let title = item.title.trim()
- // "Artist - Title" is the standard SoundCloud upload name. When the left side is a short name
- // rather than a sentence, it is the real credit, and the uploader is only the re-uploader.
+ // "Artist - Title" is the usual SoundCloud upload name. Drop the prefix only when it repeats the
+ // artist the metadata already credits; otherwise that left side is part of the title.
  const prefix = title.match(/^(.{2,60}?)\s+[-–—]\s+(.{2,})$/u)
  if (prefix) {
  const left = prefix[1].trim()
- const right = prefix[2].trim()
- if (/\p{L}/u.test(left) && left.split(/\s+/).length <= 5) {
- title = right
- if (normalizeTitle(left) !== normalizeTitle(artist)) {
- artist = left
- mainArtist = left
- }
- }
+ if (normalizeTitle(left) === normalizeTitle(artist) && normalizeTitle(prefix[2]) !== normalizeTitle(artist)) title = prefix[2].trim()
  }
  return {
  id: `sc-${item.id}`,
@@ -205,8 +241,9 @@ async function fetchPage(query: string, clientId: string, offset: number): Promi
   url.searchParams.set('limit', String(PAGE_SIZE))
   url.searchParams.set('offset', String(offset))
   const payload = await httpJson<{ collection?: SoundcloudTrack[] }>({ url: url.toString() })
-  const items = (payload.collection ?? []).filter((item) => item.id && item.title)
-  return { tracks: items.map(toTrack), hasMore: items.length >= PAGE_SIZE }
+  const raw = payload.collection ?? []
+  const items = officialRows(raw.filter(playableRow))
+  return { tracks: items.map(toTrack), hasMore: raw.length >= PAGE_SIZE }
 }
 
 export const soundcloudSource: SourceAdapter = {

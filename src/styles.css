@@ -61,22 +61,12 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- living background ---------- */
 
-@property --bg-h1 { syntax: '<number>'; inherits: true; initial-value: 140; }
-@property --bg-h2 { syntax: '<number>'; inherits: true; initial-value: 168; }
-@property --bg-h3 { syntax: '<number>'; inherits: true; initial-value: 96; }
-@property --bg-h4 { syntax: '<number>'; inherits: true; initial-value: 320; }
-/* `inherits: false` keeps the live audio pulse from invalidating the four blob subtrees 15 times a second. */
-@property --bg-pulse { syntax: '<number>'; inherits: false; initial-value: 0; }
-
 .bg-blobs {
   position: fixed;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   background: var(--bg-base, #050806);
-  scale: calc(1 + var(--bg-pulse, 0) * 0.05);
-  transition: --bg-h1 1100ms linear, --bg-h2 1100ms linear, --bg-h3 1100ms linear,
-    --bg-h4 1100ms linear, --bg-base 1100ms linear;
 }
 
 .bg-photo {
@@ -104,56 +94,39 @@ h1, h2, h3, p { margin: 0; }
 .bg-blobs[data-mode='color'],
 .bg-blobs[data-mode='gif'] {
   background: var(--bg-base, #050806);
-  scale: 1;
 }
 
-.bg-blobs[data-mode='custom'] .bg-blob,
-.bg-blobs[data-mode='color'] .bg-blob,
-.bg-blobs[data-mode='gif'] .bg-blob { display: none; }
+.bg-blobs[data-mode='custom'] .bg-canvas,
+.bg-blobs[data-mode='color'] .bg-canvas,
+.bg-blobs[data-mode='gif'] .bg-canvas { display: none; }
 
-.bg-blob {
+/* One small bitmap instead of four window-sized gradient layers. The colours, anchors and sizes
+   live in Background.tsx, because painting them costs a fraction of compositing them. */
+.bg-canvas {
   position: absolute;
-  border-radius: 50%;
-  opacity: 0.55;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Its own compositor layer. Without this every GIF frame repainted the whole window: a canvas
+     that is not promoted invalidates its ancestor's paint, which is the entire page. */
   will-change: transform;
-  transform: translate3d(0, 0, 0);
 }
 
-.bg-blobs[data-active='false'] {
-  transition: none;
+/* The animated GIF is drawn into .bg-canvas--gif twelve times a second; this copy exists only so
+   the browser keeps animating and decoding it. It has to stay rendered — display:none freezes a
+   GIF — so it is a speck in the corner rather than a window-sized layer. */
+.bg-gif-source {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  opacity: 0.001;
+  pointer-events: none;
 }
 
-.bg-blob--a {
-  width: 105vmax;
-  height: 105vmax;
-  left: -28%;
-  top: -34%;
-  background: radial-gradient(circle, hsl(var(--bg-h1) 72% 42% / 0.6), hsl(var(--bg-h1) 72% 42% / 0.2) 40%, transparent 70%);
-}
-
-.bg-blob--b {
-  width: 92vmax;
-  height: 92vmax;
-  right: -26%;
-  top: -30%;
-  background: radial-gradient(circle, hsl(var(--bg-h2) 72% 42% / 0.5), hsl(var(--bg-h2) 72% 42% / 0.16) 42%, transparent 71%);
-}
-
-.bg-blob--c {
-  width: 118vmax;
-  height: 118vmax;
-  right: -34%;
-  bottom: -46%;
-  background: radial-gradient(circle, hsl(var(--bg-h3) 72% 42% / 0.42), hsl(var(--bg-h3) 72% 42% / 0.14) 44%, transparent 72%);
-}
-
-.bg-blob--d {
-  width: 76vmax;
-  height: 76vmax;
-  left: -18%;
-  bottom: -30%;
-  background: radial-gradient(circle, hsl(var(--bg-h4) 72% 42% / 0.34), hsl(var(--bg-h4) 72% 42% / 0.12) 45%, transparent 73%);
-}
+.bg-blobs[data-mode='gif'] .bg-canvas--gif { display: block; }
 
 /* The drift itself is driven from Background.tsx at two steps a second: a CSS animation here
  would ask the compositor for sixty full-window frames every second, and on a software rasteriser
@@ -251,8 +224,11 @@ h1, h2, h3, p { margin: 0; }
 .app[data-glow='false'] .seekbar__track:focus-visible::before { box-shadow: none; }
 .app[data-glow='false'] .lyrics--full .lyrics__line.is-active { text-shadow: none; }
 
-.app[data-seek='true'] .seekbar__buffer,
-.app[data-seek='true'] .seekbar__thumb { transition: transform 240ms linear, opacity 180ms var(--ease); }
+/* Only a seek the listener asked for glides. Transitioning every clock tick meant a 240 ms
+   transform animation ran almost without pause, and the compositor spent about a third of a core
+   on a three-pixel bar while music played. The class is added for the duration of one such seek. */
+.app[data-seek='true'] .seekbar__track.is-seeking .seekbar__buffer,
+.app[data-seek='true'] .seekbar__track.is-seeking .seekbar__thumb { transition: transform 240ms linear, opacity 180ms var(--ease); }
 
 /* The old moving sheen was a continuously animated translucent layer. Even after switching it
    from background-position to transform it cost ~0.57 cores on a 180 Hz display, so it is gone:
@@ -1283,6 +1259,12 @@ h1, h2, h3, p { margin: 0; }
   width: 280px;
   height: 280px;
   margin: 8px auto 18px;
+}
+
+.viz {
+  /* Promoted for the same reason as .bg-canvas: a canvas redrawn eighteen times a second must not
+     drag a full-window repaint behind it. This alone took playback from 55% to 4% of a core. */
+  will-change: transform;
 }
 
 .now__artwrap .viz--ring {
@@ -3815,7 +3797,6 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
     scroll-behavior: auto !important;
   }
   .bg-canvas { transition: none; }
-  .bg-blob { animation: none !important; }
 }
 
 @media (max-width: 1100px) {

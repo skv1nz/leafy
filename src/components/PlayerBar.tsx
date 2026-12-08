@@ -124,6 +124,16 @@ function SeekBar({ playing, total, onSeek, label, readPosition }: SeekBarProps) 
  // committed once, on release. Restarting a synth buffer on every pixel made dragging stutter.
  const dragValueRef = useRef<number | null>(null)
   const paintRef = useRef<() => void>(() => {})
+  const flashRef = useRef(0)
+  // A seek the listener asked for glides, the clock tick does not: see the stylesheet note. The
+  // class is a one-shot, so the compositor never animates the bar while the timer just ticks.
+  const flashSeek = () => {
+    const track = trackRef.current
+    if (!track) return
+    track.classList.add('is-seeking')
+    window.clearTimeout(flashRef.current)
+    flashRef.current = window.setTimeout(() => track.classList.remove('is-seeking'), 340)
+  }
   const labelRef = useRef('')
   const focused = useWindowFocus()
   totalRef.current = total
@@ -189,6 +199,7 @@ function SeekBar({ playing, total, onSeek, label, readPosition }: SeekBarProps) 
  const target = dragValueRef.current
  dragValueRef.current = null
  if (target === null) return
+ flashSeek()
  seekRef.current(target)
  // One delayed repaint keeps the thumb where it landed while the buffer restarts.
  window.setTimeout(() => paintRef.current(), 60)
@@ -229,6 +240,7 @@ function SeekBar({ playing, total, onSeek, label, readPosition }: SeekBarProps) 
  else if (event.key === 'End') target = span
  if (target === null) return
  event.preventDefault()
+ flashSeek()
  seekRef.current(target)
  // The paint timer runs four times a second; seek once now so the thumb answers the key at once.
  window.setTimeout(() => paintRef.current(), 60)
