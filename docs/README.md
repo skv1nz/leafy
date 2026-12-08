@@ -3,14 +3,14 @@
 Статичная страница для GitHub Pages: лендинг с описанием, живыми скриншотами, сборкой для
 Windows и обновлениями, которые приложение скачивает само.
 
-**Опубликованная страница:** https://skv1nz.github.io/leefy/
+**Опубликованная страница:** https://skv1nz.github.io/leafy/
 
 ## Публикация
 
 1. Страница лежит в папке `docs/` ветки `main`.
 2. В настройках репозитория: **Pages → Build and deployment → Deploy from a branch**.
 3. Ветка `main`, папка `/docs`.
-4. После первого деплоя страница доступна по адресу `https://skv1nz.github.io/leefy/`.
+4. После первого деплоя страница доступна по адресу `https://skv1nz.github.io/leafy/`.
 
 ## Скриншоты
 
@@ -28,13 +28,13 @@ Windows и обновлениями, которые приложение ска�
 - `updates/latest.json` — манифест, который проверяет приложение.
 - `updates/Leafy-0.3.4-app.zip` — небольшой пакет `resources/app` с SHA-256 в манифесте.
 
-Манифест читается с `https://skv1nz.github.io/leefy/updates/latest.json`. Приложение
+Манифест читается с `https://skv1nz.github.io/leafy/updates/latest.json`. Приложение
 скачивает пакет в фоне и применяет его после перезапуска. Полную сборку и манифест
 нужно обновлять на сайте вместе; GitHub остаётся зеркалом исходников.
 
 ## Ссылки в приложении
 
-Кнопка GitHub в Discord Rich Presence ведёт на `https://github.com/skv1nz/leefy`.
+Кнопка GitHub в Discord Rich Presence ведёт на `https://github.com/skv1nz/leafy`.
 Проверка обновлений идёт на сайт Leafy. Адрес манифеста можно переопределить
 переменной `LEAFY_UPDATE_MANIFEST`, адрес Discord — `LEAFY_GITHUB_URL`. Для локальной
 проверки обновлений служит `LEAFY_UPDATE_ALLOW_LOCAL=1` (старые имена `LEEFY_*` тоже

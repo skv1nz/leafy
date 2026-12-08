@@ -9,8 +9,8 @@
 <meta property="og:title" content="Leafy — музыка, которая растёт вместе с тобой" />
 <meta property="og:description" content="Один поиск. Четыре каталога. Пульт в трее, полноэкранный плеер с текстом, эквалайзер и рекомендации, которые учатся на твоей истории." />
 <meta property="og:type" content="website" />
-<meta property="og:image" content="https://skv1nz.github.io/leefy/app.jpg" />
-<meta property="og:url" content="https://skv1nz.github.io/leefy/" />
+<meta property="og:image" content="https://skv1nz.github.io/leafy/app.jpg" />
+<meta property="og:url" content="https://skv1nz.github.io/leafy/" />
 <link rel="icon" href="icon.png" />
 <style>
 :root { color-scheme:dark; --bg:#07100a; --panel:#0c1710; --line:rgba(147,230,186,.14); --mint:#9be9bf; --teal:#7fe7dc; --text:#edf6ef; --muted:#95aa9d; --soft:#c8dbcf; --glow:rgba(127,231,220,.16); --gold:#efd18b; --gold-soft:rgba(239,209,139,.14); }
@@ -194,7 +194,7 @@ header, main, footer { position:relative; z-index:1; }
 <section class="wrap section" id="updates">
 <div class="section__head"><h2>0.3.4.<br><em>Новое имя. Тот же вкус.</em></h2><p>Плеер теперь называется Leafy — имя сменилось в окне, трее, Discord, тегах скачанных треков и на этой странице. Профиль переезжает вместе с приложением: библиотека, плейлисты, лайки, эквалайзер и подключённые источники остаются на месте. Заодно исправлен баг, из-за которого синтезированный трек мог вернуться из кэша тишиной, счётчик исполнителей в рельсе больше не расходится со страницей, а размер обложек теперь выбирается под себя — от мелких до крупных.</p></div>
 <div class="features">
-<article class="card card--accent"><div class="card__icon">◎</div><h3>Имя выросло</h3><p>Leefy стал Leafy: заголовок окна, трей, уведомления, Discord Rich Presence, теги скачанных файлов и сайт. Папка профиля переезжает при первом запуске, так что ничего не приходится настраивать заново. Старые сборки 0.3.3 тоже не потеряются: обновления ищутся по обоим адресам сайта.</p></article>
+<article class="card card--accent"><div class="card__icon">◎</div><h3>Имя выросло</h3><p>Проект сменил имя на Leafy: заголовок окна, трей, уведомления, Discord Rich Presence, теги скачанных файлов и сайт. Папка профиля переезжает при первом запуске, так что ничего не приходится настраивать заново. Старые сборки 0.3.3 тоже не потеряются: обновления ищутся по обоим адресам сайта.</p></article>
 <article class="card"><div class="card__icon">♪</div><h3>Тишина больше не залипает</h3><p>Синтезированные треки кэшируются в IndexedDB. Если запись портилась, плеер получал NaN вместо сэмплов: длительность верная, звука нет. Теперь каналы проверяются по размеру и пикам, повреждённая запись удаляется и пересобирается, а кэш пишется копией буфера, а не живой памятью.</p></article>
 <article class="card"><div class="card__icon">✓</div><h3>Счётчик без расхождений</h3><p>В рельсе у «Любимых исполнителей» стояло число подписок, а страница показывает только тех, у кого остался хотя бы один трек. Теперь оба места считают одинаково — и на первом запуске, и после чистки библиотеки.</p></article>
 <article class="card"><div class="card__icon">⇄</div><h3>Перенос без потерь</h3><p>Плейлист SoundCloud переносится целиком: площадка отдаёт подробности только первых пяти треков, остальные Leafy догружает пакетами. Ссылка на отдельный трек Spotify теперь тоже читается, а Яндекс Музыка вместо общего «не удалось» честно объясняет, что закрыла доступ без токена.</p></article>
@@ -203,9 +203,9 @@ header, main, footer { position:relative; z-index:1; }
 </div>
 <div class="quote" style="margin-top:24px"><p>«Leafy не пытается быть стримингом. Это плеер, который уважает твою библиотеку, твой вкус и твой процессор».</p><span>Обновления приходят с сайта Leafy. Приложение само скачивает новую версию и ставит её после перезапуска; GitHub остаётся зеркалом исходников.</span></div>
 </section>
-<section class="wrap" id="github"><div class="cta"><div><h2>Leafy на GitHub</h2><p>Исходники и история изменений. Сборки для Windows живут на этой странице, а GitHub остаётся зеркалом кода.</p></div><a class="btn btn--primary" href="https://github.com/skv1nz/leefy">Открыть GitHub ↗</a></div></section>
+<section class="wrap" id="github"><div class="cta"><div><h2>Leafy на GitHub</h2><p>Исходники и история изменений. Сборки для Windows живут на этой странице, а GitHub остаётся зеркалом кода.</p></div><a class="btn btn--primary" href="https://github.com/skv1nz/leafy">Открыть GitHub ↗</a></div></section>
 </main>
-<footer class="wrap"><span>© <span id="year">2026</span> Leafy. Музыка, которая растёт вместе с тобой.</span><span><a href="https://github.com/skv1nz/leefy">GitHub</a> · <a href="#updates">Обновления</a></span></footer>
+<footer class="wrap"><span>© <span id="year">2026</span> Leafy. Музыка, которая растёт вместе с тобой.</span><span><a href="https://github.com/skv1nz/leafy">GitHub</a> · <a href="#updates">Обновления</a></span></footer>
 <script>document.getElementById("year").textContent = new Date().getFullYear();</script>
 <script>
 (() => {

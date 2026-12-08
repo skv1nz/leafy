@@ -1,6 +1,6 @@
 {
-  "name": "Leefy — music, alive",
-  "short_name": "Leefy",
+  "name": "Leafy — music, alive",
+  "short_name": "Leafy",
   "description": "Музыкальный плеер: каталог, визуализатор, эквалайзер и статистика.",
   "start_url": "./",
   "scope": "./",

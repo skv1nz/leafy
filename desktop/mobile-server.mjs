@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Phone/tablet helper for Leefy.
+ * Phone/tablet helper for Leafy.
  *
  * The desktop build talks to the internet through Electron, which is not bound by the browser
  * CORS rules. A phone only has Chrome, so this little server does two things: it serves the same
@@ -10,7 +10,7 @@
  *
  *   node mobile-server.mjs [webDirectory] [--port 4173] [--host 0.0.0.0]
  *
- * Web directory defaults to Leefy/resources/app/web next to this file; point it at D:/Leefy/dist
+ * Web directory defaults to Leafy/resources/app/web next to this file; point it at D:/Leafy/dist
  * while developing.
  */
 import { createServer } from 'node:http'
@@ -30,7 +30,7 @@ const readFlag = (name, fallback) => {
 const PORT = Number(readFlag('port', process.env.LEEFY_MOBILE_PORT || 4173))
 const HOST = readFlag('host', process.env.LEEFY_MOBILE_HOST || '127.0.0.1')
 const positional = args.filter((arg) => !arg.startsWith('--') && !/^\d+$/.test(arg) && !/^\d+\.\d+\.\d+\.\d+$/.test(arg) && arg !== 'localhost')
-const WEB = resolve(positional[0] || join(HERE, 'Leefy', 'resources', 'app', 'web'))
+const WEB = resolve(positional[0] || join(HERE, 'Leafy', 'resources', 'app', 'web'))
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const ALLOWED_HOSTS = [
@@ -266,7 +266,7 @@ const server = createServer(async (request, response) => {
 
 server.listen(PORT, HOST, () => {
   const lan = Object.values(networkInterfaces()).flat().filter((entry) => entry && entry.family === 'IPv4' && !entry.internal)
-  console.log(`Leefy mobile: http://127.0.0.1:${PORT}  (web: ${WEB})`)
+  console.log(`Leafy mobile: http://127.0.0.1:${PORT}  (web: ${WEB})`)
   for (const entry of lan) console.log(`  in the same Wi-Fi: http://${entry.address}:${PORT}`)
   console.log('Phone over USB: adb reverse tcp:4173 tcp:4173, then open http://127.0.0.1:4173 on the phone.')
 })

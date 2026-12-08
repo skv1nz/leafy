@@ -666,7 +666,7 @@ function registerMediaKeys() {
  * The integration is entirely optional: without a running Discord client the connect
  * attempts simply fail and are retried quietly, so the player never notices. */
 const DISCORD_CLIENT_ID = '1578127748428206321'
-const GITHUB_URL = process.env.LEAFY_GITHUB_URL || process.env.LEEFY_GITHUB_URL || 'https://github.com/skv1nz/leefy'
+const GITHUB_URL = process.env.LEAFY_GITHUB_URL || process.env.LEEFY_GITHUB_URL || 'https://github.com/skv1nz/leafy'
 const LEEFY_ART_URL = 'https://i.ibb.co/sdSsQBPQ/leefy.png'
 const updater = createUpdater({
   app,

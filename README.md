@@ -4,7 +4,7 @@
 YouTube Music, Spotify и Яндекс Музыке, живое «Древо музыки», пульт в трее, текст в такт,
 10-полосный эквалайзер и Discord Rich Presence.
 
-[Сайт](https://skv1nz.github.io/leefy/) · [Скачать](https://skv1nz.github.io/leefy/downloads/Leafy-0.3.4-win-x64.zip) · [Обновления](https://skv1nz.github.io/leefy/#updates)
+[Сайт](https://skv1nz.github.io/leafy/) · [Скачать](https://skv1nz.github.io/leafy/downloads/Leafy-0.3.4-win-x64.zip) · [Обновления](https://skv1nz.github.io/leafy/#updates)
 
 ![Древо музыки в Leafy](docs/app.jpg)
 
@@ -20,7 +20,7 @@ YouTube Music, Spotify и Яндекс Музыке, живое «Древо м�
 - Обновления по-прежнему приходят с сайта Leafy: манифест, небольшой пакет и проверка SHA-256.
 
 ## Обновления
-Приложение проверяет `https://skv1nz.github.io/leefy/updates/latest.json`, скачивает
+Приложение проверяет `https://skv1nz.github.io/leafy/updates/latest.json`, скачивает
 `Leafy-<версия>-app.zip` и складывает его рядом с профилем. После перезапуска небольшой
 PowerShell-помощник подменяет `resources\app`, сохраняя `%APPDATA%\Leafy`. Если загрузка
 не удалась, текущая версия продолжает работать. GitHub остаётся зеркалом исходников и
