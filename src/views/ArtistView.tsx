@@ -177,7 +177,7 @@ export function ArtistView() {
               return (
                 <div className={`artiststat${row.value ? '' : ' is-empty'}`} key={row.id}>
                   <span className="artiststat__dot" style={{ background: known ? known.color : 'var(--accent)' }} />
-                  <span className="artiststat__label">{known ? known.label : 'Leefy'}</span>
+                  <span className="artiststat__label">{known ? known.label : 'Leafy'}</span>
                   <strong className="artiststat__value" title={row.fictional ? t('artist.fictional') : undefined}>
                     {row.fictional ? '≈' : ''}{row.value ? formatCount(row.value, locale) : '—'}
                   </strong>

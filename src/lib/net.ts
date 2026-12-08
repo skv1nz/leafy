@@ -69,11 +69,11 @@ type DesktopBridge = {
  soundcloudClientId: (force?: boolean) => Promise<{ ok: boolean; clientId?: string; error?: string }>
  /** Discord Rich Presence; resolves with whether the local Discord pipe accepted it. */
  discord?: (payload: DiscordActivity) => Promise<{ ok: boolean; connected?: boolean; error?: string }>
-  /** Compare the running build with the update manifest on the Leefy website. */
+  /** Compare the running build with the update manifest on the Leafy website. */
   updateCheck?: (force?: boolean) => Promise<UpdateStatus>
   /** Download and stage the app payload without leaving the player. */
   updateDownload?: () => Promise<UpdateDownloadResult>
-  /** Apply a staged update; with restart=true the helper reopens Leefy. */
+  /** Apply a staged update; with restart=true the helper reopens Leafy. */
   updateInstall?: (restart?: boolean) => Promise<{ ok: boolean; version?: string; restarting?: boolean; error?: string }>
   onUpdateProgress?: (handler: (progress: UpdateProgress) => void) => () => void
   /** Open a verified GitHub page in the default browser. */

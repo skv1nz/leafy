@@ -60,7 +60,7 @@ export async function* playableVariants(
  // damaged record from an older app version). Keep resolving the same track from the network
  // instead of declaring it unplayable: the cache is an optimization, not a dead end.
  }
- // Leefy Lab tracks are rendered by the synthesiser: there is no remote stream to find.
+ // Leafy Lab tracks are rendered by the synthesiser: there is no remote stream to find.
  if (track.source === 'leefy') {
  yield track
  return

@@ -56,7 +56,7 @@ export function TopBar() {
  </div>
 
  <div className="topbar__title">
- <span className="topbar__eyebrow">Leefy</span>
+ <span className="topbar__eyebrow">Leafy</span>
  <h1>{heading}</h1>
  </div>
 

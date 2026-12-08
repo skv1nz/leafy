@@ -760,7 +760,7 @@ export function SettingsView() {
           <p className="note note--wide">{t('settings.aboutBody')}</p>
         </div>
         <div className="panel__actions">
-          <span className="version">Leefy v{update?.currentVersion ?? window.leefy?.version ?? '0.2.0'}</span>
+          <span className="version">Leafy v{update?.currentVersion ?? window.leefy?.version ?? '0.2.0'}</span>
           <button className="btn btn--danger" onClick={resetData}>{t('settings.clearData')}</button>
         </div>
       </section>

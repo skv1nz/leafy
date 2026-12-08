@@ -257,7 +257,7 @@ this.analyser.fftSize = 1024
  // duration must stay untouched until the new source is actually adopted.
  this.ensureContext()
  if (track.previewUrl) return track.duration
- // Only the fictional Leefy Lab catalogue is generated on the fly. A real song with no stream
+ // Only the fictional Leafy Lab catalogue is generated on the fly. A real song with no stream
  // has to fail loudly: synthesising it played a stray "classic" melody instead of the track.
  if (track.source !== 'leefy') throw new Error('no stream for ' + track.id)
  const buffer = await this.bufferFor(track)

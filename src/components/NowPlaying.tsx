@@ -507,7 +507,7 @@ export function NowPlaying() {
   const { current, playing, t, locale, setView, plays, seek, playTrack, openArtist, knownTracks, playbackRate } = useStore()
   const [remote, setRemote] = useState<{ id: string; lines: LyricLine[]; source: LyricsSource } | null>(null)
   const [status, setStatus] = useState<'idle' | 'loading' | 'done'>('idle')
-  // Only the synthetic Leefy Lab catalogue gets generated words. A real track shows its real
+  // Only the synthetic Leafy Lab catalogue gets generated words. A real track shows its real
   // lyrics or nothing at all: invented lines next to a real song are just wrong text.
   const procedural = useMemo(() => (current && current.source === 'leefy' ? lyricsFor(current) : []), [current])
   const lyrics = remote && current && remote.id === current.id ? remote.lines : procedural

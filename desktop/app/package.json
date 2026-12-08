@@ -1,6 +1,6 @@
 {
-  "name": "leefy",
-  "productName": "Leefy",
-  "version": "0.3.3",
+  "name": "leafy",
+  "productName": "Leafy",
+  "version": "0.3.4",
   "main": "main.js"
 }

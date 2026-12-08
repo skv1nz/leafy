@@ -7,6 +7,30 @@ const http = require('node:http')
 const { Readable } = require('node:stream')
 const { createUpdater } = require('./updater')
 
+// The player is called Leafy now, but Electron builds the profile folder from the product name: a
+// rename would otherwise start a fresh profile and look like a first launch. Move the old folder
+// once, before anything touches the profile, and keep using it if the move is blocked.
+function adoptProfileFolder() {
+  const appData = app.getPath('appData')
+  const legacy = path.join(appData, 'Leefy')
+  const current = path.join(appData, 'Leafy')
+  const empty = (dir) => {
+    try { return fs.readdirSync(dir).length === 0 } catch { return false }
+  }
+  try {
+    if (fs.existsSync(legacy) && !fs.existsSync(current)) fs.renameSync(legacy, current)
+    else if (fs.existsSync(legacy) && empty(current)) {
+      fs.rmdirSync(current)
+      fs.renameSync(legacy, current)
+    }
+  } catch { /* the fallback below still finds the data */ }
+  try {
+    if (fs.existsSync(current)) app.setPath('userData', current)
+    else if (fs.existsSync(legacy)) app.setPath('userData', legacy)
+  } catch { /* the default profile path is still usable */ }
+}
+adoptProfileFolder()
+
 // The hidden player is opened by a click in the app, but Chromium does not carry that gesture
 // into a second window: without this switch the embed arrives paused and the engine waits for
 // a state that never comes.
@@ -43,13 +67,13 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 // Transient network failures must never stop playback with a modal dialog. Everything is logged
-// to leefy.log instead, and the UI keeps running with the next source or a retry.
+// to leafy.log instead, and the UI keeps running with the next source or a retry.
 process.on('uncaughtException', (error) => { logLine('uncaught: ' + (error && error.stack ? error.stack : String(error))) })
 process.on('unhandledRejection', (reason) => { logLine('unhandled rejection: ' + (reason && reason.stack ? reason.stack : String(reason))) })
 
 function logLine(message) {
   try {
-    fs.appendFileSync(path.join(app.getPath('userData'), 'leefy.log'), `${new Date().toISOString()} ${message}\n`)
+    fs.appendFileSync(path.join(app.getPath('userData'), 'leafy.log'), `${new Date().toISOString()} ${message}\n`)
   } catch {}
 }
 
@@ -134,7 +158,7 @@ return task
 }
 
 // SoundCloud's public web player exposes a rotating client id. Asking the user for a personal
-// app id made the default source fail for anyone who just installed Leefy, so use the public one
+// app id made the default source fail for anyone who just installed Leafy, so use the public one
 // unless the user supplied their own key. The bundle id is returned immediately and refreshed in
 // the background; the asset scrape is parallel because doing it serially cost ten seconds.
 async function soundcloudClientId(force = false) {
@@ -292,7 +316,7 @@ let ytVolume = 0.78
 // the next one without a fresh (and therefore suspicious) request.
 let ytLastLoad = 0
 // Temporary switch used while diagnosing a silent hidden window: LEEFY_YT_DEBUG=1 shows it.
-const ytDebug = process.env.LEEFY_YT_DEBUG === '1'
+const ytDebug = process.env.LEAFY_YT_DEBUG === '1' || process.env.LEEFY_YT_DEBUG === '1'
 // Guards the start-up nudge below so a stalled page cannot queue a request per tick.
 let nudgeBusy = false
 
@@ -327,7 +351,7 @@ function ensureYouTubeWindow() {
     type: 'toolbar',
     parent: ytHost && !ytHost.isDestroyed() ? ytHost : undefined,
     focusable: false,
-    title: 'Leefy · YouTube',
+    title: 'Leafy · YouTube',
     icon: ICON,
     backgroundColor: '#000000',
     autoHideMenuBar: true,
@@ -385,7 +409,7 @@ ytWindow.webContents.on('dom-ready', () => {
 })()`).catch(() => undefined)
 })
   // The hidden player is not a browsing surface. YouTube occasionally asks for a popup
-  // (consent, sign-in, an ad); opening that in the user's browser would look like Leefy is
+  // (consent, sign-in, an ad); opening that in the user's browser would look like Leafy is
   // launching YouTube Music on its own, so every popup is simply refused.
   ytWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   // The video id is tied to the window that loaded it: after the user closes the window,
@@ -478,7 +502,7 @@ async function openYouTube(videoId, volume) {
  */
 // Set while running against the Vite dev server ("npm run dev"), so the page may load its
 // modules from there; a release build leaves it empty and stays locked to app://.
-const CSP_DEV_SERVER = process.env.LEEFY_DEV_SERVER || ''
+const CSP_DEV_SERVER = process.env.LEAFY_DEV_SERVER || process.env.LEEFY_DEV_SERVER || ''
 
 const YT_PAGE_DEAD = /Видео недоступно|Video unavailable|is not available|недоступно в вашей стране|not available in your country|not made this video available|This video is private|Ошибка воспроизведения|Playback on other websites has been disabled|An error occurred/i
 
@@ -642,7 +666,7 @@ function registerMediaKeys() {
  * The integration is entirely optional: without a running Discord client the connect
  * attempts simply fail and are retried quietly, so the player never notices. */
 const DISCORD_CLIENT_ID = '1578127748428206321'
-const LEEFY_GITHUB_URL = process.env.LEEFY_GITHUB_URL || 'https://github.com/skv1nz/leefy'
+const GITHUB_URL = process.env.LEAFY_GITHUB_URL || process.env.LEEFY_GITHUB_URL || 'https://github.com/skv1nz/leefy'
 const LEEFY_ART_URL = 'https://i.ibb.co/sdSsQBPQ/leefy.png'
 const updater = createUpdater({
   app,
@@ -703,14 +727,14 @@ function discordActivity() {
  return {
  type: 3,
  status_display_type: 2,
- details: 'Leefy',
+ details: 'Leafy',
  state: english ? 'Music player' : 'Музыкальный плеер',
  assets: {
  large_image: LEEFY_ART_URL,
- large_text: 'Leefy',
- large_url: LEEFY_GITHUB_URL,
+ large_text: 'Leafy',
+ large_url: GITHUB_URL,
  },
- buttons: [{ label: 'GitHub', url: LEEFY_GITHUB_URL }],
+ buttons: [{ label: 'GitHub', url: GITHUB_URL }],
  instance: false,
  }
  }
@@ -725,13 +749,13 @@ function discordActivity() {
  state: line || (english ? 'Now playing' : 'Сейчас играет'),
  assets: {
  large_image: cover || LEEFY_ART_URL,
- large_text: String(state.album || state.artist || 'Leefy').slice(0, 128),
- ...(cover ? {} : { large_url: LEEFY_GITHUB_URL }),
+ large_text: String(state.album || state.artist || 'Leafy').slice(0, 128),
+ ...(cover ? {} : { large_url: GITHUB_URL }),
  small_image: LEEFY_ART_URL,
- small_text: 'Leefy',
- small_url: LEEFY_GITHUB_URL,
+ small_text: 'Leafy',
+ small_url: GITHUB_URL,
  },
- buttons: [{ label: 'GitHub', url: LEEFY_GITHUB_URL }],
+ buttons: [{ label: 'GitHub', url: GITHUB_URL }],
  timestamps: {},
  instance: false,
  }
@@ -845,9 +869,9 @@ function discordStop() {
 // main renderer, and every button here travels through IPC to the same store actions. That keeps
 // one queue, one scrobble and one Discord presence no matter which window is in front.
 function trayTrackLabel() {
-  if (!trayState || !trayState.title) return 'Leefy'
+  if (!trayState || !trayState.title) return 'Leafy'
   const by = trayState.artist ? ' — ' + trayState.artist : ''
-  return 'Leefy' + by + ': ' + trayState.title
+  return 'Leafy' + by + ': ' + trayState.title
 }
 
 function sendTrayCommand(command) {
@@ -871,7 +895,7 @@ function sendTrayCommand(command) {
 function trayMenu() {
   const playing = Boolean(trayState && trayState.playing)
   return Menu.buildFromTemplate([
-    { label: 'Открыть Leefy', click: () => sendTrayCommand('open') },
+    { label: 'Открыть Leafy', click: () => sendTrayCommand('open') },
     { type: 'separator' },
     { label: playing ? 'Пауза' : 'Играть', click: () => sendTrayCommand('toggle') },
     { label: 'Следующий трек', click: () => sendTrayCommand('next') },
@@ -947,7 +971,7 @@ function createTrayWindow() {
     alwaysOnTop: true,
     hasShadow: false,
     backgroundColor: '#00000000',
-    title: 'Leefy',
+    title: 'Leafy',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -994,7 +1018,7 @@ function createTray() {
     // Windows asks for 16 px in the notification area; giving it the 256 px app icon makes
     // Explorer resample it with blurry edges.
     tray = new Tray(image.resize({ width: 16, height: 16, quality: 'best' }))
-    tray.setToolTip('Leefy')
+    tray.setToolTip('Leafy')
     tray.on('click', () => toggleTrayWindow())
     tray.on('double-click', () => showMainWindow())
     refreshTray()
@@ -1033,7 +1057,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 660,
     backgroundColor: '#0b110d',
-    title: 'Leefy',
+    title: 'Leafy',
     icon: ICON,
     autoHideMenuBar: true,
     show: false,
@@ -1069,7 +1093,7 @@ function createWindow() {
   win.on('close', (event) => {
     clearTimeout(stateTimer)
     writeWindowState(win)
-    // Closing the window parks Leefy in the tray instead of cutting the music. The tray menu's
+    // Closing the window parks Leafy in the tray instead of cutting the music. The tray menu's
     // "Выход" and app.quit() set the flag that lets this handler through.
     if (!quitting) {
       event.preventDefault()
@@ -1145,7 +1169,7 @@ app.on('second-instance', () => { showMainWindow() })
 
     ipcMain.handle('leefy:save-file', async (event, payload) => {
       try {
-        const name = path.basename(String(payload && payload.name ? payload.name : 'Leefy track.mp3'))
+        const name = path.basename(String(payload && payload.name ? payload.name : 'Leafy track.mp3'))
         const mime = String(payload && payload.mime ? payload.mime : 'application/octet-stream')
         const raw = payload && payload.data
         if (!raw) return { ok: false, error: 'empty file' }
@@ -1157,7 +1181,7 @@ app.on('second-instance', () => { showMainWindow() })
           : [{ name: 'All files', extensions: ['*'] }]
         const owner = BrowserWindow.fromWebContents(event.sender) || mainWindow
         const result = await dialog.showSaveDialog(owner, {
-          title: 'Leefy — save track',
+          title: 'Leafy — save track',
           defaultPath: path.join(app.getPath('downloads'), name),
           filters,
         })

@@ -5,7 +5,7 @@ export type BackgroundMode = 'cover' | 'custom' | 'color' | 'gif'
 /**
  * Everything the look of the app exposes to its owner. Empty accent and background mean
  * "follow the cover": the palette sampled from the artwork keeps repainting the interface,
- * which is what Leefy does by default and what the presets deliberately do not remove.
+ * which is what Leafy does by default and what the presets deliberately do not remove.
  */
 export type Theme = {
   preset: ThemePreset

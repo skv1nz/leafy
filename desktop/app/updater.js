@@ -12,11 +12,17 @@ const execFileAsync = promisify(execFile)
 // The website is the primary update channel. Keeping the manifest next to the portable
 // archive means a portable install and a running copy receive the same build from the same
 // place; GitHub is only a source mirror for development.
-const DEFAULT_SITE = 'https://skv1nz.github.io/leefy/'
-const DEFAULT_MANIFEST = DEFAULT_SITE + 'updates/latest.json'
+// The player moved from Leafy to Leafy, and the project page moved with it. Both addresses are
+// accepted and probed in order, so a copy installed under either name keeps finding updates.
+const SITE_PRIMARY = 'https://skv1nz.github.io/leafy/'
+const SITE_LEGACY = 'https://skv1nz.github.io/leefy/'
+const SITE_MANIFESTS = [SITE_PRIMARY + 'updates/latest.json', SITE_LEGACY + 'updates/latest.json']
+const DEFAULT_SITE = SITE_PRIMARY
+const DEFAULT_MANIFEST = SITE_MANIFESTS[0]
 const UPDATE_TTL = 30 * 60 * 1000
 const MAX_ARCHIVE = 32 * 1024 * 1024
-const ALLOW_LOCAL = process.env.LEEFY_UPDATE_ALLOW_LOCAL === '1'
+const ALLOW_LOCAL = process.env.LEAFY_UPDATE_ALLOW_LOCAL === '1' || process.env.LEEFY_UPDATE_ALLOW_LOCAL === '1'
+const ALLOW_DEV = process.env.LEAFY_UPDATE_ALLOW_DEV === '1' || process.env.LEEFY_UPDATE_ALLOW_DEV === '1'
 
 function versionParts(value) {
   return String(value || '')
@@ -44,7 +50,8 @@ function versionIsNewer(latest, current) {
 function allowedEndpoint(raw) {
   let url
   try { url = new URL(String(raw || '')) } catch { return false }
-  if (url.protocol === 'https:' && url.hostname === 'skv1nz.github.io' && url.pathname.startsWith('/leefy/')) return true
+  if (url.protocol === 'https:' && url.hostname === 'skv1nz.github.io'
+    && (url.pathname.startsWith('/leafy/') || url.pathname.startsWith('/leefy/'))) return true
   if (ALLOW_LOCAL && url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')) return true
   return false
 }
@@ -74,14 +81,16 @@ function hashFile(file) {
 }
 
 function createUpdater({ app, net, log, notify }) {
-  const manifestUrl = process.env.LEEFY_UPDATE_MANIFEST || DEFAULT_MANIFEST
+  // A test manifest replaces the list; otherwise the site paths are tried in order.
+  const manifestOverride = process.env.LEAFY_UPDATE_MANIFEST || process.env.LEEFY_UPDATE_MANIFEST
+  const manifestUrls = manifestOverride ? [manifestOverride] : SITE_MANIFESTS
   let cache = { at: 0, value: null }
   let inFlight = null
   let helperStarted = false
 
   const updatesDir = () => path.join(app.getPath('userData'), 'updates')
   const pendingPath = () => path.join(updatesDir(), 'pending.json')
-  const archivePath = (version) => path.join(updatesDir(), `Leefy-${version}-app.zip`)
+  const archivePath = (version) => path.join(updatesDir(), `Leafy-${version}-app.zip`)
   const stagePath = (version) => path.join(updatesDir(), `stage-${version}`)
   const targetPath = () => path.join(path.dirname(process.execPath), 'resources', 'app')
   const logLine = (message) => { try { log(message) } catch { /* logging is best effort */ } }
@@ -122,34 +131,48 @@ function createUpdater({ app, net, log, notify }) {
     } catch { return false }
   }
 
+  // Both project paths are probed: the site moved from /leefy/ to /leafy/ with the rename, and
+  // an installed copy should not care which one its manifest was built against.
+  async function loadManifest() {
+    let failure = null
+    for (const candidate of manifestUrls) {
+      try {
+        const url = new URL(candidate)
+        url.searchParams.set('t', String(Date.now()))
+        if (!allowedEndpoint(url.toString())) throw new Error('update manifest is not on the Leafy site')
+        const response = await net.fetch(url.toString(), {
+          headers: { 'User-Agent': 'Leafy-Updater', 'Cache-Control': 'no-cache' },
+          redirect: 'follow',
+        })
+        if (!response.ok) throw new Error(`manifest HTTP ${response.status}`)
+        const text = await response.text()
+        if (text.length > 200000) throw new Error('update manifest is too large')
+        const data = JSON.parse(text)
+        const latestVersion = normalizeVersion(data.version)
+        if (!latestVersion) throw new Error('update manifest has no version')
+        if (String(data.kind || 'app') !== 'app') throw new Error('unsupported update package')
+        const rawDownload = resolveEndpoint(data.downloadUrl, url.toString())
+        if (!rawDownload) throw new Error('update download is not on the Leafy site')
+        const sha256 = String(data.sha256 || '').toLowerCase()
+        if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error('update manifest has no SHA-256')
+        const size = Number(data.size)
+        if (!Number.isFinite(size) || size < 10000 || size > MAX_ARCHIVE) throw new Error('update package size is invalid')
+        return { data, latestVersion, rawDownload, sha256, size }
+      } catch (error) {
+        failure = error
+      }
+    }
+    throw failure || new Error('update manifest is unavailable')
+  }
+
   async function check(force = false) {
     const currentVersion = app.getVersion()
-    if (!app.isPackaged && process.env.LEEFY_UPDATE_ALLOW_DEV !== '1') {
+    if (!app.isPackaged && !ALLOW_DEV) {
       return { ok: true, configured: false, currentVersion, available: false }
     }
     if (!force && cache.value && Date.now() - cache.at < UPDATE_TTL) return cache.value
     try {
-      const url = new URL(manifestUrl)
-      url.searchParams.set('t', String(Date.now()))
-      if (!allowedEndpoint(url.toString())) throw new Error('update manifest is not on the Leefy site')
-      const response = await net.fetch(url.toString(), {
-        headers: { 'User-Agent': 'Leefy-Updater', 'Cache-Control': 'no-cache' },
-        redirect: 'follow',
-      })
-      if (!response.ok) throw new Error(`manifest HTTP ${response.status}`)
-      const text = await response.text()
-      if (text.length > 200000) throw new Error('update manifest is too large')
-      const data = JSON.parse(text)
-      const latestVersion = normalizeVersion(data.version)
-      if (!latestVersion) throw new Error('update manifest has no version')
-      const kind = String(data.kind || 'app')
-      if (kind !== 'app') throw new Error('unsupported update package')
-      const rawDownload = resolveEndpoint(data.downloadUrl, url.toString())
-      if (!rawDownload) throw new Error('update download is not on the Leefy site')
-      const sha256 = String(data.sha256 || '').toLowerCase()
-      if (!/^[a-f0-9]{64}$/.test(sha256)) throw new Error('update manifest has no SHA-256')
-      const size = Number(data.size)
-      if (!Number.isFinite(size) || size < 10000 || size > MAX_ARCHIVE) throw new Error('update package size is invalid')
+      const { data, latestVersion, rawDownload, sha256, size } = await loadManifest()
       const available = versionIsNewer(latestVersion, currentVersion)
       const pending = available ? await validStage(latestVersion, sha256) : null
       const value = {
@@ -183,7 +206,7 @@ function createUpdater({ app, net, log, notify }) {
   }
 
   async function canWriteTarget(target) {
-    if (!app.isPackaged && process.env.LEEFY_UPDATE_ALLOW_DEV !== '1') throw new Error('updates are disabled in development')
+    if (!app.isPackaged && !ALLOW_DEV) throw new Error('updates are disabled in development')
     const pkg = path.join(target, 'package.json')
     await fs.promises.access(pkg, fs.constants.R_OK)
     const probe = path.join(target, `.leefy-write-${process.pid}`)
@@ -202,7 +225,7 @@ function createUpdater({ app, net, log, notify }) {
     } catch { /* download it below */ }
     sendProgress({ phase: 'download', version: status.latestVersion, received: 0, total: status.size, percent: 0 })
     const response = await net.fetch(status.downloadUrl, {
-      headers: { 'User-Agent': 'Leefy-Updater', 'Cache-Control': 'no-cache' },
+      headers: { 'User-Agent': 'Leafy-Updater', 'Cache-Control': 'no-cache' },
       redirect: 'follow',
     })
     if (!response.ok) throw new Error(`download HTTP ${response.status}`)
@@ -319,14 +342,14 @@ try {
   }
 
   function startHelper(pending, relaunch) {
-    const helper = path.join(os.tmpdir(), `Leefy-update-${pending.version}-${process.pid}.ps1`)
+    const helper = path.join(os.tmpdir(), `Leafy-update-${pending.version}-${process.pid}.ps1`)
     fs.writeFileSync(helper, helperScript(pending, relaunch), 'utf8')
     const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     const quote = (value) => String(value).replace(/'/g, "''")
     const commandLine = `"${ps}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "${helper.replace(/"/g, '\\"')}"`
     // A plain detached child is still inside Electron's Windows job object and is killed when the
     // app exits. Win32_Process.Create starts the helper from the WMI provider instead, outside that
-    // job, so it survives long enough to swap resources/app and reopen Leefy.
+    // job, so it survives long enough to swap resources/app and reopen Leafy.
     const script = `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${quote(commandLine)}' }; if ($r.ReturnValue -ne 0) { throw ('Win32_Process.Create failed: ' + $r.ReturnValue) }`
     try {
       execFileSync(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {

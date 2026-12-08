@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: app:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Leefy</title>
+<title>Leafy</title>
 <style>
   @font-face {
     font-family: 'Fraunces';
@@ -350,7 +350,7 @@
           <path d="M16 27c0-9 5-14 12-15-1 8-5 13-12 15Z" fill="currentColor" opacity=".92" />
           <path d="M16 27c0-7-4-11-10-12 1 6 4 10 10 12Z" fill="currentColor" opacity=".53" />
         </svg>
-        <span class="brand__name">leefy</span>
+        <span class="brand__name">leafy</span>
         <span class="brand__state">в трее</span>
       </div>
       <button class="iconbtn" id="close" type="button" aria-label="Свернуть панель" title="Свернуть">
@@ -371,11 +371,11 @@
     <section class="meta">
       <div class="eyebrow">
         <span class="eyebrow__dot"></span>
-        <span id="eyebrow">Сейчас в Leefy</span>
+        <span id="eyebrow">Сейчас в Leafy</span>
         <span class="eyebrow__source" id="source"></span>
       </div>
       <h1 class="title" id="title">Пока тихо</h1>
-      <p class="artist" id="artist">Открой Leefy и включи волну</p>
+      <p class="artist" id="artist">Открой Leafy и включи волну</p>
     </section>
 
     <div class="timeline" aria-hidden="true">
@@ -394,7 +394,7 @@
     </div>
 
     <button class="open" id="open" type="button">
-      <span>Открыть окно Leefy</span>
+      <span>Открыть окно Leafy</span>
       <svg class="open__arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>
     </button>
   </main>
@@ -419,7 +419,7 @@
   const PAUSE_ICON = '<svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true"><rect x="6.4" y="5" width="3.9" height="14" rx="1.2"/><rect x="13.7" y="5" width="3.9" height="14" rx="1.2"/></svg>'
   const SOURCE_NAMES = {
     soundcloud: 'SoundCloud', youtube: 'YouTube', ytmusic: 'YouTube Music', spotify: 'Spotify',
-    yandex: 'Яндекс Музыка', itunes: 'iTunes', local: 'Локальный файл', leefy: 'Leefy',
+    yandex: 'Яндекс Музыка', itunes: 'iTunes', local: 'Локальный файл', leefy: 'Leafy',
   }
 
   let current = null
@@ -468,9 +468,9 @@
     title.textContent = hasTrack ? current.title : 'Пока тихо'
     artist.textContent = hasTrack
       ? [current.artist, current.album && current.album !== current.artist ? current.album : ''].filter(Boolean).join('  ·  ')
-      : 'Открой Leefy и включи волну'
+      : 'Открой Leafy и включи волну'
     source.textContent = hasTrack && current.source ? (SOURCE_NAMES[current.source] || current.source) : ''
-    eyebrow.textContent = hasTrack ? (current.playing ? 'Сейчас играет' : 'Пауза') : 'Сейчас в Leefy'
+    eyebrow.textContent = hasTrack ? (current.playing ? 'Сейчас играет' : 'Пауза') : 'Сейчас в Leafy'
     setArtwork(hasTrack ? current.artworkUrl : '')
     baseline = {
       position: Number(current && current.position) || 0,

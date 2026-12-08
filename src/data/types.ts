@@ -51,7 +51,7 @@ export type Playlist = {
 }
 
 export const SOURCE_META: Record<SourceId, { label: string; color: string }> = {
-  leefy: { label: 'Leefy Lab', color: '#7fd8a6' },
+  leefy: { label: 'Leafy Lab', color: '#7fd8a6' },
   spotify: { label: 'Spotify', color: '#3ddc84' },
   soundcloud: { label: 'SoundCloud', color: '#ff7043' },
   yandex: { label: 'Яндекс Музыка', color: '#ffcc00' },

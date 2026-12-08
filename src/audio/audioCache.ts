@@ -5,7 +5,9 @@ const DB_NAME = 'leefy.audio'
 const STORE = 'tracks'
 const DB_VERSION = 1
 // Bump when the synthesiser changes: old entries stop matching and quietly get replaced.
-const AUDIO_VERSION = 2
+// Version 3: version 2 wrote its channels through `pcm.buffer` and the structured-clone step stored
+// booleans instead of PCM, so every cached track came back as NaN samples — silence in the player.
+const AUDIO_VERSION = 3
 const LIMIT = 6
 
 type StoredTrack = { key: string; at: number; rate: number; channels: ArrayBuffer[] }
@@ -49,6 +51,12 @@ export async function readCachedAudio(id: string, ctx: BaseAudioContext): Promis
     }
   })
   if (!record || !Array.isArray(record.channels) || record.channels.length === 0 || !(record.rate > 0)) return null
+  // A corrupt entry must not become a track that plays for its whole length in silence.
+  const readable = record.channels.every((channel) => channel instanceof ArrayBuffer && channel.byteLength >= 2)
+  if (!readable) {
+    void drop(db, record.key)
+    return null
+  }
   const frames = record.channels[0].byteLength / 2
   if (!Number.isFinite(frames) || frames < 1) return null
   try {
@@ -58,10 +66,42 @@ export async function readCachedAudio(id: string, ctx: BaseAudioContext): Promis
       const target = buffer.getChannelData(channel)
       for (let i = 0; i < frames; i += 1) target[i] = source[i] / 32767
     }
+    // A buffer of NaN samples is technically audio and practically silence, so it counts as a miss.
+    if (!bufferAudible(buffer)) {
+      void drop(db, record.key)
+      return null
+    }
     return buffer
   } catch {
     return null
   }
+}
+
+/** False when the samples are not real numbers (a corrupt cache entry) or too quiet to be audio. */
+function bufferAudible(buffer: AudioBuffer): boolean {
+  let peak = 0
+  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+    const data = buffer.getChannelData(channel)
+    for (let i = 0; i < data.length; i += 97) {
+      const value = data[i]
+      if (!Number.isFinite(value)) return false
+      const level = value < 0 ? -value : value
+      if (level > peak) peak = level
+    }
+  }
+  return peak > 0.001
+}
+
+function drop(db: IDBDatabase, key: string): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const request = db.transaction(STORE, 'readwrite').objectStore(STORE).delete(key)
+      request.onsuccess = () => resolve()
+      request.onerror = () => resolve()
+    } catch {
+      resolve()
+    }
+  })
 }
 
 function put(db: IDBDatabase, record: StoredTrack): Promise<void> {
@@ -82,8 +122,12 @@ function trim(db: IDBDatabase): Promise<void> {
       const request = db.transaction(STORE, 'readwrite').objectStore(STORE).getAll()
       request.onsuccess = () => {
         const all = (request.result as StoredTrack[]) ?? []
-        if (all.length <= LIMIT) { resolve(); return }
-        const extra = all.sort((a, b) => a.at - b.at).slice(0, all.length - LIMIT)
+        const prefix = keyFor('')
+        // Entries from an older synthesiser version are dead weight: nothing reads them again.
+        const stale = all.filter((item) => !item.key.startsWith(prefix))
+        const fresh = all.filter((item) => item.key.startsWith(prefix))
+        const extra = fresh.sort((a, b) => a.at - b.at).slice(0, Math.max(0, fresh.length - LIMIT)).concat(stale)
+        if (extra.length === 0) { resolve(); return }
         for (const item of extra) {
           try { db.transaction(STORE, 'readwrite').objectStore(STORE).delete(item.key) } catch { /* ignore */ }
         }
@@ -107,7 +151,9 @@ async function writeCachedAudio(id: string, buffer: AudioBuffer): Promise<void> 
       const value = data[i]
       pcm[i] = value <= -1 ? -32768 : value >= 1 ? 32767 : (value * 32767) | 0
     }
-    channels.push(pcm.buffer)
+    // Copy, not the live buffer: structured clone keeps a typed array's element kind, so a raw
+    // ArrayBuffer can land in the store as booleans and every readback turns into NaN.
+    channels.push(pcm.buffer.slice(0))
   }
   await put(db, { key: keyFor(id), at: Date.now(), rate: buffer.sampleRate, channels })
   await trim(db)

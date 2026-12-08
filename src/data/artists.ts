@@ -40,7 +40,7 @@ export type ArtistProfile = {
 }
 
 /**
- * Leefy has no real audience yet, so this number is invented. It is stable per artist and
+ * Leafy has no real audience yet, so this number is invented. It is stable per artist and
  * scaled to the real reach the platforms report, so the same page never shows a different
  * figure on every visit.
  */

@@ -30,7 +30,7 @@ function snooze(version: string, ms = SNOOZE_MS) {
 }
 
 /**
- * A release is easy to miss when the app already runs. The banner checks the Leefy site
+ * A release is easy to miss when the app already runs. The banner checks the Leafy site
  * quietly, downloads the app payload in the background, and only asks for a restart when the
  * update is already on disk. Nothing here opens a browser.
  */

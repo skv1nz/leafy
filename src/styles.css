@@ -1,5 +1,5 @@
 /* ============================================================
-   Leefy — a living record shelf
+   Leafy — a living record shelf
    Tokens, layout, components. One bold element: the palette-
    driven background; everything else stays quiet and textual.
    ============================================================ */
@@ -646,7 +646,7 @@ h1, h2, h3, p { margin: 0; }
 
 .langswitch button:not(.is-active):hover { color: var(--ink); }
 
-/* A release should find the people who already installed Leefy, not only visitors to GitHub. */
+/* A release should find the people who already installed Leafy, not only visitors to GitHub. */
 .update-banner {
   display: flex;
   align-items: center;

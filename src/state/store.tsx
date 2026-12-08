@@ -1536,7 +1536,7 @@ const value: StoreValue = {
     playlists: persisted.playlists,
     createPlaylist: (name) => {
       const id = `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
-      const clean = name.trim() || 'Leefy mix'
+      const clean = name.trim() || 'Leafy mix'
       setPersisted((prev) => ({
         ...prev,
         playlists: [...prev.playlists, { id, name: clean, trackIds: [], createdAt: Date.now() }],

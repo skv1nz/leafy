@@ -97,8 +97,8 @@ export function buildId3Tag(track: Track, art?: Artwork): Uint8Array {
   if (track.genre) frames.push(textFrame('TCON', track.genre))
   if (track.year) frames.push(textFrame('TDRC', String(track.year)))
   if (track.artist) frames.push(textFrame('TPE2', track.artist))
-  frames.push(textFrame('TSSE', 'Leefy'))
-  frames.push(commentFrame('Downloaded with Leefy'))
+  frames.push(textFrame('TSSE', 'Leafy'))
+  frames.push(commentFrame('Downloaded with Leafy'))
   if (art) frames.push(pictureFrame(art))
   const body = concat(frames)
   const padding = new Uint8Array(512)
@@ -127,14 +127,14 @@ function flacPicture(art: Artwork): Uint8Array {
 }
 
 export function buildVorbisComment(track: Track, art?: Artwork): Uint8Array {
-  const vendor = encoder.encode('Leefy')
+  const vendor = encoder.encode('Leafy')
   const fields: string[] = []
   if (track.title) fields.push('TITLE=' + track.title)
   if (track.artist) fields.push('ARTIST=' + track.artist)
   if (track.album) fields.push('ALBUM=' + track.album)
   if (track.genre) fields.push('GENRE=' + track.genre)
   if (track.year) fields.push('DATE=' + track.year)
-  fields.push('ENCODER=Leefy')
+  fields.push('ENCODER=Leafy')
   if (art) fields.push('METADATA_BLOCK_PICTURE=' + bytesToBase64(flacPicture(art)))
   const comments = fields.map((field) => {
     const bytes = encoder.encode(field)
@@ -319,7 +319,7 @@ export function encodeWav(buffer: AudioBuffer, track: Track, art?: Artwork): Uin
     infoChunk('IPRD', track.album),
     infoChunk('IGNR', track.genre),
     infoChunk('ICRD', String(track.year || '')),
-    infoChunk('ICMT', 'Downloaded with Leefy'),
+    infoChunk('ICMT', 'Downloaded with Leafy'),
   ]
   const info = concat([ascii('LIST'), u32le(4 + infoItems.reduce((sum, item) => sum + item.length, 0)), ascii('INFO'), ...infoItems])
   const id3 = buildId3Tag(track, art)
@@ -360,5 +360,5 @@ export function downloadFileName(track: Track, extension: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 140)
-  return (base || 'Leefy track') + '.' + extension
+  return (base || 'Leafy track') + '.' + extension
 }

@@ -5,9 +5,11 @@ dist/
 
 # Packaged Electron runtime (download a release, or rebuild from desktop/app)
 desktop/Leefy/
+desktop/Leafy/
 
 # Local portable builds
 Leefy-*.zip
+Leafy-*.zip
 !docs/downloads/*.zip
 !docs/updates/*.zip
 .site-build/

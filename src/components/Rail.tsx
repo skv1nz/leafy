@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useStore, type View } from '../state/store'
+import { buildArtist } from '../data/artists'
 import { useAccount } from '../lib/account'
 import {
   IconDiscover, IconLibrary, IconMic, IconPlaylist, IconSearch, IconSettings, IconSliders, IconSpark, IconStats,
@@ -25,7 +26,7 @@ const ITEMS: Item[] = [
 ]
 
 export function Rail() {
-  const { view, setView, t, liked, followedArtists, playlists, railCollapsed, toggleRail } = useStore()
+  const { view, setView, t, liked, knownTracks, followedArtists, playlists, railCollapsed, toggleRail } = useStore()
   const { account, signedIn } = useAccount()
   // A detail page keeps its section lit, so the rail never looks like nothing is selected.
   const active: View = view === 'playlist' ? 'playlists' : view === 'artist' ? 'artists' : view === 'transfer' ? 'account' : view
@@ -38,19 +39,25 @@ export function Rail() {
     const link = navRef.current?.querySelector<HTMLElement>('.rail__link.is-active')
     link?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
   }, [active])
+  // The artist page only lists names that still have a track in the library, so the badge has to
+  // count the same way; a follow without a track used to leave the rail one number ahead.
+  const followedCount = useMemo(
+    () => followedArtists.filter((name) => buildArtist(name, knownTracks).tracks.length > 0).length,
+    [followedArtists, knownTracks],
+  )
   const badges: Partial<Record<View, number>> = {
     library: liked.length,
     playlists: playlists.length,
-    artists: followedArtists.length,
+    artists: followedCount,
   }
   return (
     <nav className={`rail${railCollapsed ? ' is-collapsed' : ''}`} aria-label={t('nav.discover')}>
-      <button className="rail__brand" onClick={() => setView('discover')} aria-label="Leefy">
+      <button className="rail__brand" onClick={() => setView('discover')} aria-label="Leafy">
         <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
           <path d="M16 27c0-9 5-14 12-15-1 8-5 13-12 15Z" fill="currentColor" opacity="0.9" />
           <path d="M16 27c0-7-4-11-10-12 1 6 4 10 10 12Z" fill="currentColor" opacity="0.55" />
         </svg>
-        <span>leefy</span>
+        <span>leafy</span>
       </button>
       <ul className="rail__nav" ref={navRef}>
         {ITEMS.map(({ id, label, Icon }) => (

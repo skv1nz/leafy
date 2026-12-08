@@ -201,7 +201,7 @@ export function DownloadDialog() {
         </label>
 
 
-        {track.source === 'youtube' && <p className="dl__hint dl__hint--warn">{locale === 'ru' ? 'YouTube отдаёт звук только в отдельном окне. Leefy сначала ищет полную копию на SoundCloud — если её нет, доступен только превью.' : 'YouTube only exposes audio in its own window. Leefy first looks for the full upload on SoundCloud; without it, only a preview is available.'}</p>}
+        {track.source === 'youtube' && <p className="dl__hint dl__hint--warn">{locale === 'ru' ? 'YouTube отдаёт звук только в отдельном окне. Leafy сначала ищет полную копию на SoundCloud — если её нет, доступен только превью.' : 'YouTube only exposes audio in its own window. Leafy first looks for the full upload on SoundCloud; without it, only a preview is available.'}</p>}
         {preview && <p className="dl__hint dl__hint--warn">{t('download.preview')}</p>}
         {error && <p className="dl__error">{error}</p>}
         {done && <p className="dl__done">{done}</p>}
