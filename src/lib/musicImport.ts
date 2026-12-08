@@ -134,7 +134,27 @@ async function spotifyFromEmbed(ref: { kind: string; id: string }): Promise<Impo
   const entity = deepFind(data, (item) => Array.isArray(item.trackList) && item.trackList.length > 0)
     ?? deepFind(data, (item) => Array.isArray(item.tracks) && item.tracks.length > 0)
   const list = entity?.trackList ?? entity?.tracks
-  if (!Array.isArray(list)) throw new ImportError('import.spotifyKey')
+  if (!Array.isArray(list)) {
+    // A single-track embed ships no track list: the entity itself carries title and artist.
+    const single = deepFind(data, (item) => item?.type === 'track' && Boolean(item.title ?? item.name) && Array.isArray(item.artists))
+    const title = cleanText(single?.title ?? single?.name)
+    if (!single || !title) throw new ImportError('import.spotifyKey')
+    const cover = single.visualIdentity?.image?.[0]?.url ?? single.coverArt?.sources?.[0]?.url
+    return {
+      platform: 'spotify',
+      kind: 'track',
+      title,
+      url: `https://open.spotify.com/track/${ref.id}`,
+      tracks: [{
+        title,
+        artist: artistsOf(single.artists),
+        duration: Math.max(0, Math.round(Number(single.duration ?? 0) / 1000)),
+        artworkUrl: typeof cover === 'string' ? cover : undefined,
+        sourceUrl: `https://open.spotify.com/track/${ref.id}`,
+      }],
+      note: 'import.spotifyPublic',
+    }
+  }
   const tracks = list.map((item: any) => {
     const title = cleanText(item.title ?? item.name)
     const artist = artistsOf(item.subtitle ?? item.artists)
@@ -173,11 +193,24 @@ function yandexTrack(item: any): ImportedTrack | null {
   }
 }
 
+function httpStatus(error: unknown): number | null {
+  const match = /HTTP (\d{3})/.exec(String((error as Error)?.message ?? ''))
+  return match ? Number(match[1]) : null
+}
+
 async function yandexGet(path: string, token: string): Promise<any> {
-  return httpJson<any>({
-    url: `https://api.music.yandex.net${path}`,
-    headers: token ? { Authorization: `OAuth ${token}` } : {},
-  })
+  try {
+    return await httpJson<any>({
+      url: `https://api.music.yandex.net${path}`,
+      headers: token ? { Authorization: `OAuth ${token}` } : {},
+    })
+  } catch (error) {
+    const status = httpStatus(error)
+    if (status === 401 || status === 403) throw new ImportError('import.yandexAuth')
+    if (status === 451) throw new ImportError('import.yandexRegion')
+    if (status === 404) throw new ImportError('import.yandexMissing')
+    throw new ImportError('import.yandexUnavailable', String((error as Error)?.message ?? ''))
+  }
 }
 
 /** A playlist object from any of the API shapes: {result:{playlist}}, {result:{playlists:[…]}}, {result}. */
@@ -257,12 +290,39 @@ function soundcloudTrack(item: any): ImportedTrack | null {
   }
 }
 
+// The resolve endpoint returns full objects only for the first few tracks of a set; the rest
+// arrive as {id, kind} stubs, which used to be dropped as untitled. Fetch those ids in batches
+// so a 300-track set imports as a set and not as its first five songs.
+async function soundcloudHydrate(tracks: any[], clientId: string): Promise<any[]> {
+  const missing = tracks.filter((item) => item && item.id && !item.title).map((item) => item.id)
+  if (!missing.length) return tracks
+  const byId = new Map<number, any>()
+  for (let start = 0; start < missing.length; start += 50) {
+    const chunk = missing.slice(start, start + 50)
+    try {
+      const data = await httpJson<any>({ url: `https://api-v2.soundcloud.com/tracks?ids=${chunk.join(',')}&client_id=${encodeURIComponent(clientId)}` })
+      const list: any[] = Array.isArray(data) ? data : Array.isArray(data?.collection) ? data.collection : []
+      for (const item of list) if (item?.id && item?.title) byId.set(Number(item.id), item)
+    } catch { /* a missing batch costs some tracks, not the whole transfer */ }
+  }
+  return tracks.map((item) => (item && !item.title && byId.has(Number(item.id)) ? byId.get(Number(item.id)) : item))
+}
+
 async function soundcloudCollection(url: string, credentials: Credentials): Promise<ImportedCollection> {
   const clientId = credentials.soundcloud.trim() || await getSoundcloudClientId()
   if (!clientId) throw new ImportError('import.soundcloudKey')
-  const data = await httpJson<any>({ url: `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(url)}&client_id=${encodeURIComponent(clientId)}` })
-  const list = data?.kind === 'playlist' ? data.tracks : [data]
-  const tracks = (list ?? []).map((item: any) => soundcloudTrack(item)).filter(Boolean) as ImportedTrack[]
+  let data: any
+  try {
+    data = await httpJson<any>({ url: `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(url)}&client_id=${encodeURIComponent(clientId)}` })
+  } catch (error) {
+    const status = httpStatus(error)
+    if (status === 401 || status === 403) throw new ImportError('import.soundcloudAuth')
+    if (status === 404) throw new ImportError('import.soundcloudMissing')
+    throw new ImportError('import.soundcloudKey', String((error as Error)?.message ?? ''))
+  }
+  const raw = data?.kind === 'playlist' ? (data.tracks ?? []).slice(0, MAX_TRACKS) : [data]
+  const list = data?.kind === 'playlist' ? await soundcloudHydrate(raw, clientId) : raw
+  const tracks = list.map((item: any) => soundcloudTrack(item)).filter(Boolean) as ImportedTrack[]
   if (!tracks.length) throw new ImportError('import.empty')
   return {
     platform: 'soundcloud',
@@ -270,6 +330,7 @@ async function soundcloudCollection(url: string, credentials: Credentials): Prom
     title: cleanText(data?.title) || 'SoundCloud',
     url,
     tracks: tracks.slice(0, MAX_TRACKS),
+    note: data?.kind === 'playlist' && Number(data?.track_count ?? 0) > raw.length ? 'import.soundcloudPartial' : undefined,
   }
 }
 
