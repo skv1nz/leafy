@@ -7,6 +7,7 @@ import { Cover } from '../components/Cover'
 import { FollowButton } from '../components/FollowButton'
 import { PlaylistMenu } from '../components/PlaylistMenu'
 import { TrackRow } from '../components/TrackRow'
+import { ArtScaleControl } from '../components/ArtScaleControl'
 import { IconMic, IconPlay, IconShuffle } from '../components/Icons'
 import { formatCount } from '../lib/format'
 import { albumCount, trackCount } from '../i18n'
@@ -283,6 +284,7 @@ export function ArtistView() {
           </span>
  </>
  )}
+        <ArtScaleControl className="artisttools__size" />
       </div>
 
       {tab === 'tracks' ? (

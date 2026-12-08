@@ -5,6 +5,7 @@ import { TrackRow } from '../components/TrackRow'
 import { Cover } from '../components/Cover'
 import { IconClock, IconClose, IconHeart, IconPlay, IconShuffle } from '../components/Icons'
 import { LikeButton } from '../components/LikeButton'
+import { ArtScaleControl } from '../components/ArtScaleControl'
 import { FeaturedCredit } from '../components/FeaturedCredit'
 import { trackCount } from '../i18n'
 import { featuredArtists } from '../lib/credits'
@@ -108,6 +109,7 @@ export function LibraryView() {
  <span>{t('library.historyTab')}</span>
  <em>{recentHistory.length}</em>
  </button>
+ <ArtScaleControl className="librarytabs__size" />
  </div>
 
 

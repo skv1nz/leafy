@@ -4564,3 +4564,72 @@ body.lyrics-full-open .bg-grain { visibility: hidden; }
   .recap-month i { transition: none; }
 }
 
+
+/* Cover size: one preference, shared by every list. The control lives next to the
+   thing it changes, and the row/card tells the cover how much room it gets. */
+.artsize {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.artsize__btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-faint);
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.artsize__btn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.055); }
+
+.artsize__btn[aria-pressed='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+.librarytabs__size { margin-left: auto; }
+
+.pagehead__size { margin-left: auto; }
+
+.libhead__size { flex: 0 0 auto; }
+
+.row--art-compact { padding-top: 6px; padding-bottom: 6px; }
+
+.row--art-large { padding-top: 10px; padding-bottom: 10px; }
+
+.pcardgrid { grid-template-columns: repeat(auto-fill, minmax(var(--pcard-min, 230px), 1fr)); }
+
+.pcard__art { grid-template-columns: repeat(2, var(--pcard-tile, 42px)); }
+
+.pcard__art--cover {
+  width: calc(var(--pcard-tile, 42px) * 2 + 3px);
+  height: calc(var(--pcard-tile, 42px) * 2 + 3px);
+}
+
+.pcard__slot {
+  width: var(--pcard-tile, 42px);
+  height: var(--pcard-tile, 42px);
+}
+
+.pcard__blank {
+  width: calc(var(--pcard-tile, 42px) * 1.5);
+  height: calc(var(--pcard-tile, 42px) * 1.5);
+}
+
+/* A large cover needs a little more air in the header, or the mosaic crowds the title. */
+@container (max-width: 640px) {
+  .artsize__btn { width: 30px; height: 27px; }
+}
+
+.artisttools__size { margin-left: auto; }

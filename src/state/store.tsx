@@ -174,6 +174,8 @@ export type SleepMode = 'timer' | 'track' | 'album'
 export type SleepState = { minutes: number | null; until: number | null; mode: SleepMode | null }
 /** Playback settings that live in the Settings view. */
 export type StreamSettings = { crossfade: number; streamPolicy: StreamPolicy }
+/** How large cover art is drawn in lists and playlist cards. */
+export type ArtScale = 'compact' | 'cozy' | 'large'
 
 type Persisted = {
   locale: Locale
@@ -216,6 +218,8 @@ streamPolicy: StreamPolicy
  cacheLimitMb: number
  /** Look and feel chosen by the listener; empty colours keep the cover palette. */
  theme: Theme
+  /** Cover size in lists and grids; a personal comfort setting, saved with the rest of the look. */
+  artScale: ArtScale
 }
 
 const DEFAULTS: Persisted = {
@@ -244,6 +248,7 @@ streamPolicy: { youtube: true, previews: true },
  cachePlayed: true,
  cacheLimitMb: 1024,
  theme: DEFAULT_THEME,
+ artScale: 'cozy',
 }
 
 // A track kept by id alone only survives if the catalogue can find it; everything that came from
@@ -388,6 +393,7 @@ function loadPersisted(): Persisted {
  cachePlayed: parsed.cachePlayed !== false,
  cacheLimitMb: Number.isFinite(parsed.cacheLimitMb) ? Math.min(8192, Math.max(256, Math.round(Number(parsed.cacheLimitMb)))) : DEFAULTS.cacheLimitMb,
  theme: normalizeTheme(parsed.theme),
+ artScale: parsed.artScale === 'compact' || parsed.artScale === 'large' ? parsed.artScale : 'cozy',
     }
   } catch {
     return DEFAULTS
@@ -506,6 +512,8 @@ type StoreValue = {
  setStreamSettings: (next: { crossfade?: number; streamPolicy?: Partial<StreamPolicy> }) => void
  railCollapsed: boolean
  toggleRail: () => void
+  artScale: ArtScale
+  setArtScale: (scale: ArtScale) => void
  discordRpc: boolean
  setDiscordRpc: (on: boolean) => void
  cachePlayed: boolean
@@ -1770,6 +1778,8 @@ const value: StoreValue = {
     setHelpOpen,
  railCollapsed: persisted.railCollapsed,
  toggleRail: () => setPersisted((prev) => ({ ...prev, railCollapsed: !prev.railCollapsed })),
+ artScale: persisted.artScale,
+ setArtScale: (scale) => setPersisted((prev) => ({ ...prev, artScale: scale })),
  discordRpc: persisted.discordRpc,
  setDiscordRpc: (on) => setPersisted((prev) => ({ ...prev, discordRpc: on })),
  cachePlayed: persisted.cachePlayed,

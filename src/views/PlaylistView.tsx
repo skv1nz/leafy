@@ -5,6 +5,7 @@ import { Cover } from '../components/Cover'
 import { IconCheck, IconClose, IconPlay, IconPlaylist, IconRepeat } from '../components/Icons'
 import { playlistCoverFromFile } from '../lib/playlistCover'
 import { TrackRow } from '../components/TrackRow'
+import { ArtScaleControl } from '../components/ArtScaleControl'
 import { trackCount } from '../i18n'
 import { featuredArtists } from '../lib/credits'
 
@@ -211,6 +212,7 @@ const filtering = query.trim().length > 0
             </button>
           </>
         )}
+        <ArtScaleControl className="libhead__size" />
         <button
           className="iconbtn"
           title={t('playlists.delete')}

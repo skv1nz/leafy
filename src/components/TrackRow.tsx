@@ -22,10 +22,15 @@ type Props = {
 }
 
 export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre = true, dense = false, onRemove }: Props) {
-  const { playTrack, currentId, playing, togglePlay, t, locale, openArtist, prewarm } = useStore()
+  const { playTrack, currentId, playing, togglePlay, t, locale, openArtist, prewarm, artScale } = useStore()
   const isCurrent = currentId === track.id
   const genre = GENRE_LABELS[track.genre as GenreKey]?.[locale] ?? track.genre
   const listeners = track.monthlyListeners
+  // One preference, three sizes: the row tells the cover how much room it gets, and the
+  // grid keeps its line height in step so a large cover never knocks the meta off centre.
+  const coverSize = artScale === 'large' ? 60 : artScale === 'compact' ? 34 : 46
+  const denseSize = artScale === 'large' ? 44 : artScale === 'compact' ? 30 : 38
+  const coverRadius = artScale === 'large' ? 11 : artScale === 'compact' ? 7 : 9
 
   const activate = () => {
     if (isCurrent) togglePlay()
@@ -34,7 +39,7 @@ export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre 
 
   return (
     <div
-      className={`row${dense ? ' row--dense' : ''}${isCurrent ? ' is-current' : ''}`}
+      className={`row row--art-${artScale}${dense ? ' row--dense' : ''}${isCurrent ? ' is-current' : ''}`}
       role="button"
       tabIndex={0}
       onPointerEnter={() => prewarm(track)}
@@ -53,7 +58,7 @@ export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre 
         ) : (
           <span className="row__index"><IconPlay size={13} /></span>
         )}
-        <Cover track={track} size={dense ? 38 : 46} radius={dense ? 8 : 9} />
+        <Cover track={track} size={dense ? denseSize : coverSize} radius={dense ? Math.max(6, coverRadius - 1) : coverRadius} />
       </div>
 
       <div className="row__meta">

@@ -4,12 +4,13 @@ import type { Track } from '../data/types'
 import { Cover } from '../components/Cover'
 import { IconClose, IconPlaylist, IconPlus, IconRepeat } from '../components/Icons'
 import { trackCount } from '../i18n'
+import { ArtScaleControl } from '../components/ArtScaleControl'
 
 export function PlaylistsView() {
 // Cards per page. The grid is cheap either way, but the first paint of a big library stays instant.
 const PAGE = 60
 
- const { t, locale, playlists, createPlaylist, deletePlaylist, openPlaylist, trackById } = useStore()
+ const { t, locale, playlists, createPlaylist, deletePlaylist, openPlaylist, trackById, artScale } = useStore()
  const [creating, setCreating] = useState(false)
  const [name, setName] = useState('')
  // Which card is waiting for a second press on its cross.
@@ -36,6 +37,13 @@ const PAGE = 60
  const visible = cards.slice(0, shown)
 
  const total = cards.reduce((sum, card) => sum + card.tracks.length, 0)
+ // The card is a two-by-two mosaic; its tile size drives both the art and the grid floor,
+ // so a large setting gets fewer, roomier columns instead of overflowing covers.
+ const tile = artScale === 'large' ? 56 : artScale === 'compact' ? 30 : 42
+ const gridStyle = {
+ ['--pcard-min' as string]: artScale === 'large' ? '300px' : artScale === 'compact' ? '178px' : '230px',
+ ['--pcard-tile' as string]: `${tile}px`,
+ }
 
  const submit = () => {
  if (!name.trim()) return
@@ -55,6 +63,7 @@ const PAGE = 60
  <h2 className="pagehead__title">{t('nav.playlists')}</h2>
  <p className="pagehead__meta">{total} {trackCount(t, locale, total)}</p>
  </div>
+ <ArtScaleControl className="pagehead__size" />
  {creating ? (
  <form
  className="pagehead__form"
@@ -96,7 +105,7 @@ const PAGE = 60
  <p className="empty__text">{t('playlists.empty')}</p>
  </section>
  ) : (
- <div className="pcardgrid">
+ <div className="pcardgrid" style={gridStyle}>
  {visible.map(({ playlist, tracks }) => (
  <article
  key={playlist.id}
@@ -120,7 +129,7 @@ const PAGE = 60
  Array.from({ length: 4 }, (_, index) => {
  const track = tracks[index]
  return track
- ? <Cover key={track.id} track={track} size={42} radius={6} />
+ ? <Cover key={track.id} track={track} size={tile} radius={6} />
  : <span key={`slot-${index}`} className="pcard__slot" />
  })
  )}
