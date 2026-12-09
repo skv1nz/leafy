@@ -9,6 +9,7 @@ import { ArtScaleControl } from '../components/ArtScaleControl'
 import { FeaturedCredit } from '../components/FeaturedCredit'
 import { trackCount } from '../i18n'
 import { featuredArtists } from '../lib/credits'
+import { usePrewarm } from '../lib/usePrewarm'
 
 type LibraryTab = 'liked' | 'history'
 
@@ -18,7 +19,7 @@ function pickRandom<T>(items: T[]): T {
 }
 
 export function LibraryView() {
- const { t, locale, liked, plays, history: recentHistory, clearHistory, playTrack, setView, trackById, knownTracks } = useStore()
+ const { t, locale, liked, plays, history: recentHistory, clearHistory, playTrack, setView, trackById, knownTracks, prewarm } = useStore()
  const [tab, setTab] = useState<LibraryTab>(liked.length > 0 ? 'liked' : 'history')
  // Typing stays ahead of the grid: the deferred value lets a keystroke paint before the list
  // is rebuilt, so a few hundred liked tracks never make the search box feel sticky.
@@ -49,6 +50,7 @@ export function LibraryView() {
  }
  const shownLiked = useMemo(() => likedTracks.filter(matches), [likedTracks, deferredQuery])
  const shownHistory = useMemo(() => recentHistory.filter(matches), [recentHistory, deferredQuery])
+ usePrewarm(tab === 'liked' ? shownLiked : shownHistory, prewarm)
  const filtering = query.trim().length > 0
 
  const totalDuration = likedTracks.reduce((sum, track) => sum + track.duration, 0)

@@ -573,6 +573,14 @@ function youtubeCommand(command, payload) {
     } catch { /* already gone */ }
     return { ok: true }
   }
+  // Pause is fire-and-forget: the caller is switching tracks and must not wait for a page
+  // that is navigating. The JS still runs as soon as the renderer is free.
+  if (command === 'pause') {
+    try {
+      void ytWindow.webContents.executeJavaScript("(() => { const v = document.querySelector('video'); if (v) v.pause(); return true })()").catch(() => undefined)
+    } catch { /* page is gone */ }
+    return { ok: true }
+  }
   const clamp01 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 1))
   const seconds = Math.max(0, Number(payload && payload.seconds) || 0)
   const volume = clamp01(Number(payload && payload.value))

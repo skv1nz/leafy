@@ -8,11 +8,12 @@ import { TrackRow } from '../components/TrackRow'
 import { ArtScaleControl } from '../components/ArtScaleControl'
 import { trackCount } from '../i18n'
 import { featuredArtists } from '../lib/credits'
+import { usePrewarm } from '../lib/usePrewarm'
 
 export function PlaylistView() {
   const {
     t, locale, playlists, playlistId, trackById, playTrack, deletePlaylist, toggleTrackInPlaylist,
-    setView, togglePlaylistRepeat, renamePlaylist, setPlaylistCover,
+    setView, togglePlaylistRepeat, renamePlaylist, setPlaylistCover, prewarm,
   } = useStore()
   const [renaming, setRenaming] = useState(false)
   const [draft, setDraft] = useState('')
@@ -43,6 +44,7 @@ export function PlaylistView() {
 const needle = deferredQuery.trim().toLowerCase()
 const matches = (track: Track) => !needle || (track.title + ' ' + track.artist + ' ' + featuredArtists(track).join(' ')).toLowerCase().includes(needle)
 const shownTracks = useMemo(() => tracks.filter(matches), [tracks, deferredQuery])
+usePrewarm(shownTracks, prewarm)
 const filtering = query.trim().length > 0
 
   if (!playlist) {

@@ -7,8 +7,12 @@ const cache = new Map<string, Artwork>()
 
 // Covers are deterministic for a seed, so the generated JPEGs are kept on disk. The next launch
 // paints them straight from storage instead of drawing, reading back and encoding every cover.
-const STORE_KEY = 'leafy.art.v1'
-const STORE_LIMIT = 60
+// v2 stores only covers that are actually generated (remote artwork no longer creates a
+// fallback canvas). The v1 blob grew to several megabytes of unused placeholders and was parsed
+// synchronously on the first library paint, so it is dropped once instead of migrated.
+const STORE_KEY = 'leafy.art.v2'
+const STORE_LIMIT = 40
+try { localStorage.removeItem('leafy.art.v1') } catch { /* private mode or quota */ }
 const stored = new Map<string, Artwork>()
 let storeLoaded = false
 let saveHandle = 0

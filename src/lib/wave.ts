@@ -4,6 +4,21 @@ import { dedupeTracks, isJunkTrack } from '../sources'
 import { guessGenre, hasRealGenre } from '../sources/genre'
 
 export type MoodKey = 'auto' | 'calm' | 'happy' | 'sad' | 'energy' | 'night' | 'focus'
+
+// The wave is a personal radio, not a chart of every upload. Regional meme genres and
+// long "Hindi phonk" style mixes were leaking into taste-driven branches because their
+// tags said "indie"; filter them before they can earn a score.
+const WAVE_MISFIT = /(?:^|[^a-z])(phonk|bollywood|desi|bhangra|punjabi|tamil|telugu|kollywood|tollywood|bhojpuri)(?:[^a-z]|$)/i
+// "Indian Summer" is a real song title; only a regional language marker next to a mixtape or
+// a music-collection word is the kind of upload that was leaking into the wave.
+const WAVE_REGION = /(?:^|[^a-z])(hindi|indian)(?:[^a-z]|$)/i
+const WAVE_MIX = /(?:^|[^a-z])(mix|remix|blend|phonk|songs?|music|collection)(?:[^a-z]|$)/i
+
+function isWaveMisfit(track: Track): boolean {
+  const text = [track.title, track.artist, track.album, track.genre].join(' ')
+  if (WAVE_MISFIT.test(text)) return true
+  return WAVE_REGION.test(text) && WAVE_MIX.test(text)
+}
 export type WaveMode = 'mix' | 'familiar' | 'new'
 
 type Affinity = { name: string; weight: number }
@@ -261,6 +276,7 @@ export function buildWave(pool: Track[], taste: Taste, options: BuildOptions): T
   const scored: Scored[] = []
   for (const track of dedupeTracks(pool)) {
     if (isJunkTrack(track)) continue
+    if (isWaveMisfit(track)) continue
     // Hour-long DJ sets and radio shows are real releases, but they do not belong in a wave of
     // songs: they crowd out tracks and make the next button feel like a podcast player.
     if (track.duration > 15 * 60) continue

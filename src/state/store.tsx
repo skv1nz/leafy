@@ -704,10 +704,12 @@ useEffect(() => {
     // A click or a skip must never leave two songs on top of each other. Crossfade is only for
     // automatic queue transitions; manual changes cut the old voice immediately.
     const fade = transition === 'auto' ? crossfadeRef.current : 0
-    // Stop the old video before preparing the next voice, but keep the hidden window warm: a
-    // window destroy + a fresh YouTube page load was the slowest part of changing tracks. Pausing
-    // is an immediate IPC call and the next video reuses the same page.
-    try { await window.leafy?.yt?.('pause') } catch { /* no window */ }
+    // Stop the old video while the next voice is prepared, but keep the hidden window warm:
+    // destroying it and loading a fresh YouTube page was the slowest part of changing tracks.
+    // Never let that page hold up a new song — its pause used to wait out a 2.5 s evaluate
+    // timeout whenever it was busy, which was the whole delay between a click and the first sound.
+    // Fire it and resolve the stream in parallel.
+    try { void window.leafy?.yt?.('pause').catch(() => undefined) } catch { /* no window */ }
     if (request !== playRequestRef.current) return
     playQualifiedRef.current = null
     listenSessionRef.current = {
@@ -1849,7 +1851,13 @@ const value: StoreValue = {
   }, [])
 
   
-// Hardware media keys. The handlers change identity on most renders, so the subscription keeps
+  // Warm the SoundCloud web client id while the first screen is still being read. Resolving it
+  // inside the first play added an IPC round-trip (and a web request) to click-to-first-sound.
+  useEffect(() => {
+    void getSoundcloudClientId().catch(() => undefined)
+  }, [])
+
+  // Hardware media keys. The handlers change identity on most renders, so the subscription keeps
   // one listener for the life of the window and reads the latest callbacks through a ref.
   const mediaKeys = useRef({ toggle: togglePlay, next: () => goTo(1), prev: () => goTo(-1) })
   mediaKeys.current = { toggle: togglePlay, next: () => goTo(1), prev: () => goTo(-1) }

@@ -16,6 +16,7 @@ import { LikeButton } from '../components/LikeButton'
 import { FeaturedCredit } from '../components/FeaturedCredit'
 import { RecapSeasonCard } from '../components/RecapSeasonCard'
 import { useWindowFocus } from '../lib/useFocus'
+import { usePrewarm } from '../lib/usePrewarm'
 
 const MOODS: MoodKey[] = ['auto', 'calm', 'happy', 'sad', 'energy', 'night', 'focus']
 const MODES: WaveMode[] = ['mix', 'familiar', 'new']
@@ -133,7 +134,7 @@ function loadWave(
 }
 
 export function DiscoverView() {
-  const { t, locale, playTrack, currentId, playing, liked, history, plays, listenSeconds, knownTracks, setView, sourceStatus, credentials, searchSources: loadFrom } = useStore()
+  const { t, locale, playTrack, currentId, playing, liked, history, plays, listenSeconds, knownTracks, setView, sourceStatus, credentials, searchSources: loadFrom, prewarm } = useStore()
   const [mood, setMood] = useState<MoodKey>('auto')
   const [mode, setMode] = useState<WaveMode>('mix')
   const [genreFilter, setGenreFilter] = useState<GenreKey | null>(null)
@@ -243,6 +244,7 @@ export function DiscoverView() {
 
   const hero: Track | null = fresh[0] ?? wave[0] ?? null
   const rest = hero ? (fresh.length > 0 ? fresh : wave).slice(1, 13) : []
+ usePrewarm(hero ? [hero, ...rest] : [], prewarm)
   const heroPlaying = Boolean(hero && currentId === hero.id && playing)
   const heroGenre = hero ? GENRE_LABELS[hero.genre as GenreKey]?.[locale] ?? hero.genre : ''
   const reason = useMemo(() => {
