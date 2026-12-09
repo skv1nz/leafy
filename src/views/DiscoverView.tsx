@@ -6,7 +6,7 @@ import { SOURCE_META, type SourceId, type Track } from '../data/types'
 import type { TranslationKey } from '../i18n'
 import { dedupeTracks, searchSources } from '../sources'
 import { guessGenre, hasRealGenre } from '../sources/genre'
-import { buildTaste, buildWave, pickAutoMood, waveQueries, type MoodKey, type WaveMode } from '../lib/wave'
+import { buildTaste, buildWave, pickAutoMood, waveQueries, waveReasons, type MoodKey, type WaveMode } from '../lib/wave'
 import { formatCount } from '../lib/format'
 import { Cover } from '../components/Cover'
 import { Shelf } from '../components/Shelf'
@@ -44,6 +44,27 @@ const MODE_HINT: Record<WaveMode, TranslationKey> = {
 // module-level so navigation does not reset it; the TTL keeps a stale wave out of the hero.
 const CACHE_TTL = 15 * 60 * 1000
 const CACHE_LIMIT = 48
+// Mood, character and genre belong to the listener, not to one mount of the page. Keeping them
+// locally means a trip to Search and back, or a restart, continues the same branch instead of
+// silently resetting the wave to "auto / mix / all".
+const WAVE_PREFS_KEY = 'leafy.wave.v1'
+type WavePrefs = { mood: MoodKey; mode: WaveMode; genre: GenreKey | null }
+const MOOD_KEYS = new Set<MoodKey>(MOODS)
+const MODE_KEYS = new Set<WaveMode>(MODES)
+const GENRE_KEYS = new Set<string>(GENRES)
+function loadWavePrefs(): WavePrefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WAVE_PREFS_KEY) ?? 'null') as Partial<WavePrefs> | null
+    return {
+      mood: raw && MOOD_KEYS.has(raw.mood as MoodKey) ? raw.mood as MoodKey : 'auto',
+      mode: raw && MODE_KEYS.has(raw.mode as WaveMode) ? raw.mode as WaveMode : 'mix',
+      genre: raw && typeof raw.genre === 'string' && GENRE_KEYS.has(raw.genre) ? raw.genre as GenreKey : null,
+    }
+  } catch {
+    return { mood: 'auto', mode: 'mix', genre: null }
+  }
+}
+const initialWavePrefs = loadWavePrefs()
 // The wave must open with music, not with a spinner. What resolves inside this window is ranked
 // right away; the rest keeps loading and quietly extends the tree when it lands.
 const WAVE_BUDGET_MS = 2200
@@ -134,10 +155,10 @@ function loadWave(
 }
 
 export function DiscoverView() {
-  const { t, locale, playTrack, currentId, playing, liked, history, plays, listenSeconds, knownTracks, setView, sourceStatus, credentials, searchSources: loadFrom, prewarm } = useStore()
-  const [mood, setMood] = useState<MoodKey>('auto')
-  const [mode, setMode] = useState<WaveMode>('mix')
-  const [genreFilter, setGenreFilter] = useState<GenreKey | null>(null)
+  const { t, locale, playTrack, currentId, playing, liked, history, plays, listenSeconds, knownTracks, setView, sourceStatus, credentials, searchSources: loadFrom, prewarm, waveHidden, waveHiddenArtists, dislikeTrack, hideArtistFromWave, restoreWaveHidden } = useStore()
+  const [mood, setMood] = useState<MoodKey>(initialWavePrefs.mood)
+  const [mode, setMode] = useState<WaveMode>(initialWavePrefs.mode)
+  const [genreFilter, setGenreFilter] = useState<GenreKey | null>(initialWavePrefs.genre)
   const [turn, setTurn] = useState(0)
   const [external, setExternal] = useState<Track[]>([])
   // The wave of the branch being loaded, kept apart from the one on screen: the hero can show the
@@ -208,6 +229,14 @@ export function DiscoverView() {
   }, [genreFilter, activeMood, queries, key, ids, credentials])
 
   useEffect(() => {
+    try {
+      localStorage.setItem(WAVE_PREFS_KEY, JSON.stringify({ mood, mode, genre: genreFilter }))
+    } catch {
+      // A full storage quota must never stop the wave from loading.
+    }
+  }, [mood, mode, genreFilter])
+
+  useEffect(() => {
     reload()
     // Keyed by mood, genre, mode and turn on purpose: ordinary store changes must not trigger a
     // lookup. Ranking still follows likes and history because the local pool is read on render.
@@ -235,28 +264,42 @@ export function DiscoverView() {
     // The previous branch stays in the local pool for a while; without this "again" would show
     // the same songs with a slightly different order.
     avoid: avoided,
-  }), [genreFilter, taste, activeMood, mode, liked, historyIds, turn, plays, avoided])
+    hidden: waveHidden,
+    hiddenArtists: waveHiddenArtists,
+  }), [genreFilter, taste, activeMood, mode, liked, historyIds, turn, plays, avoided, waveHidden, waveHiddenArtists])
   const wave = useMemo(() => rank(pool), [rank, pool])
   // The hero of the branch that is loading, ranked on its own results: the new title (and the
   // reason under it) can be on screen while the previous tree still stands, so a turn never
   // leaves an empty page, even when the first search is the only one that answers quickly.
   const fresh = useMemo(() => (preview.length > 0 ? rank(preview) : []), [preview, rank])
 
-  const hero: Track | null = fresh[0] ?? wave[0] ?? null
-  const rest = hero ? (fresh.length > 0 ? fresh : wave).slice(1, 13) : []
+  // The tree on screen is one branch. Hero, shelf, rows and the queue all read from it, otherwise
+  // pressing "again" could show a preview hero while the old branch stayed in the playback queue.
+  const branch = fresh.length > 0 ? fresh : wave
+  const hero: Track | null = branch[0] ?? null
+  const rest = hero ? branch.slice(1, 13) : []
  usePrewarm(hero ? [hero, ...rest] : [], prewarm)
   const heroPlaying = Boolean(hero && currentId === hero.id && playing)
   const heroGenre = hero ? GENRE_LABELS[hero.genre as GenreKey]?.[locale] ?? hero.genre : ''
-  const reason = useMemo(() => {
+  // Name the signals behind this exact song, not the listener's all-time favourites. The old
+  // copy could describe a GONE.Fludd track as a branch from another artist, which was simply false.
+  const why = useMemo(() => {
+    if (!hero) return ''
+    return waveReasons(hero, taste, { mood: activeMood, mode, liked }).map((reason) => {
+      if (reason.kind === 'artist') return t('discover.whyArtist').replace('{artist}', reason.artist)
+      if (reason.kind === 'genre') return t('discover.whyGenre').replace('{genre}', GENRE_LABELS[reason.genre][locale])
+      if (reason.kind === 'mood') return t('discover.whyMood').replace('{mood}', t(MOOD_LABEL[reason.mood]))
+      if (reason.kind === 'liked') return t('discover.whyLiked')
+      if (reason.kind === 'new') return t('discover.whyNew')
+      if (reason.kind === 'source') return t('discover.whySource').replace('{source}', SOURCE_META[reason.source].label)
+      return t('discover.whyTaste')
+    }).join(' · ')
+  }, [hero, taste, activeMood, mode, liked, locale, t])
+  const branchNote = useMemo(() => {
     if (genreFilter) return t('discover.reasonGenre').replace('{genre}', GENRE_LABELS[genreFilter][locale])
-    if (taste.topArtist) {
-      return t('discover.reasonSeed')
-        .replace('{artist}', taste.topArtist)
-        .replace('{genre}', taste.topGenres[0] ? GENRE_LABELS[taste.topGenres[0]][locale] : '—')
-    }
     if (mood === 'auto') return t('discover.reasonAuto')
     return t('discover.reasonMood')
-  }, [genreFilter, mood, locale, t, taste])
+  }, [genreFilter, mood, locale, t])
 
   const stats = [
     { value: formatCount(taste.plays, locale), label: t('discover.statPlays') },
@@ -284,7 +327,7 @@ export function DiscoverView() {
               <p className="leafhero__artist">{hero.artist}<FeaturedCredit track={hero} className="leafhero__feat" /></p>
               <p className="leafhero__meta">{heroGenre} · {hero.year} · {formatCount(hero.monthlyListeners ?? 0, locale)} {t('common.listeners')}</p>
               <div className="leafhero__actions">
-                <button className="playbtn playbtn--wide" onClick={() => playTrack(hero, wave)}>
+                <button className="playbtn playbtn--wide" onClick={() => playTrack(hero, branch)}>
                   {heroPlaying ? <IconPause size={18} /> : <IconPlay size={18} />}
                   <span>{heroPlaying ? t('player.pause') : t('discover.playWave')}</span>
                 </button>
@@ -296,11 +339,13 @@ export function DiscoverView() {
             </div>
             <aside className="leafhero__why">
               <span className="leafhero__whyLabel">{t('discover.why')}</span>
-              {/* While the next branch loads on top of a finished tree, the reason of that tree is
-                  not true any more: it would name the mood of a wave that is already gone. */}
-              <p>{loading || preview.length > 0 ? t('discover.loading') : reason}</p>
-              {/* A turn never locks the button: the previous tree stays usable while the next loads. */}
-              <button className="textbtn" onClick={() => setTurn((value) => value + 1)}>{t('discover.again')}</button>
+              <p>{why}</p>
+              <div className="leafhero__whyActions">
+                {/* A turn never locks the button: the previous tree stays usable while the next loads. */}
+                <button className="textbtn" onClick={() => setTurn((value) => value + 1)}>{t('discover.again')}</button>
+                <button className="textbtn" onClick={() => dislikeTrack(hero)}>{t('discover.notForMe')}</button>
+                <button className="textbtn" onClick={() => hideArtistFromWave(hero)}>{t('discover.hideArtist')}</button>
+              </div>
             </aside>
           </>
         ) : (
@@ -353,7 +398,14 @@ export function DiscoverView() {
         ))}
       </div>
 
-      {rest.length > 0 && <Shelf title={t('discover.waveTitle')} subtitle={reason} tracks={rest} size={148} />}
+      {(waveHidden.length > 0 || waveHiddenArtists.length > 0) && (
+        <div className="leafreset">
+          <span>{t('discover.hidden')}</span>
+          <button className="textbtn" onClick={restoreWaveHidden}>{t('discover.restoreHidden')}</button>
+        </div>
+      )}
+
+      {rest.length > 0 && <Shelf title={t('discover.waveTitle')} subtitle={branchNote} tracks={rest} size={148} />}
 
       <section className="split leafsplit">
         <div className="split__main">
@@ -361,10 +413,10 @@ export function DiscoverView() {
             <div><h2 className="h2">{t('discover.next')}</h2><p className="shelf__sub">{t('discover.nextHint')}</p></div>
           </header>
           <div className="list">
-            {wave.slice(13).map((track, index) => (
-              <TrackRow key={track.id} track={track} index={index} queue={wave} showGenre />
+            {branch.slice(13).map((track, index) => (
+              <TrackRow key={track.id} track={track} index={index} queue={branch} showGenre onDislike={() => dislikeTrack(track)} />
             ))}
-            {wave.length <= 13 && <p className="note">{t('discover.short')}</p>}
+            {branch.length <= 13 && <p className="note">{t('discover.short')}</p>}
           </div>
         </div>
         <aside className="split__side">

@@ -20,6 +20,7 @@ import { DEFAULT_THEME, normalizeTheme, type Theme } from '../lib/theme'
 import { translate, type Locale, type TranslationKey } from '../i18n'
 import type { ListenEvent } from '../lib/recap'
 import { announceSeek } from '../lib/seek'
+import { primaryArtist } from '../lib/credits'
 
 type YouTubeState = {
   videoId?: string
@@ -187,6 +188,10 @@ type Persisted = {
   listenEvents: ListenEvent[]
  /** Recently played ids, newest first. Snapshots live in `tracks`, so history survives a restart. */
  history: string[]
+  /** Tracks rejected from the wave with «Не моё». Kept locally, like every other signal. */
+  waveHidden: string[]
+  /** Artist names hidden from the wave; lower-cased so spelling differences do not leak them back. */
+  waveHiddenArtists: string[]
   /** Snapshots of tracks that came from a source: the catalogue cannot restore them by id. */
   tracks: Record<string, Track>
   playlists: Playlist[]
@@ -229,6 +234,8 @@ const DEFAULTS: Persisted = {
   listenSeconds: 0,
   listenEvents: [],
  history: [],
+  waveHidden: [],
+  waveHiddenArtists: [],
   tracks: {},
   playlists: [],
   artists: [],
@@ -302,6 +309,8 @@ function loadPersisted(): Persisted {
     const liked = Array.isArray(parsed.liked) ? parsed.liked : DEFAULTS.liked
     const plays = parsed.plays ?? DEFAULTS.plays
  const history = Array.isArray(parsed.history) ? parsed.history.filter((id): id is string => typeof id === 'string') : []
+  const waveHidden = Array.isArray(parsed.waveHidden) ? parsed.waveHidden.filter((id): id is string => typeof id === 'string') : []
+  const waveHiddenArtists = Array.isArray(parsed.waveHiddenArtists) ? parsed.waveHiddenArtists.filter((name): name is string => typeof name === 'string') : []
     const tracks: Record<string, Track> = { ...(parsed.tracks ?? {}) }
     for (const [id, track] of Object.entries(tracks)) { if (isLegacyDemo(track)) delete tracks[id] }
  // Old saves kept only ids; fill in whatever the catalogue still knows about them.
@@ -374,6 +383,8 @@ function loadPersisted(): Persisted {
       listenSeconds,
       listenEvents,
  history: history.filter((id) => Boolean(tracks[id]) && !isLegacyDemo(tracks[id])).slice(0, HISTORY_LIMIT),
+      waveHidden,
+      waveHiddenArtists,
       tracks,
       playlists,
       artists,
@@ -445,6 +456,12 @@ type StoreValue = {
  /** Unique tracks in listening order, newest first. */
  history: Track[]
  clearHistory: () => void
+  /** Tracks and artists rejected from the wave; the filter reads them on every build. */
+  waveHidden: string[]
+  waveHiddenArtists: string[]
+  dislikeTrack: (track: Track) => void
+  hideArtistFromWave: (track: Track) => void
+  restoreWaveHidden: () => void
   plays: Record<string, number>
   current: Track | null
   currentId: string | null
@@ -1655,6 +1672,23 @@ const value: StoreValue = {
     listenEvents: persisted.listenEvents,
  history: historyTracks,
  clearHistory: () => setPersisted((prev) => ({ ...prev, history: [] })),
+ waveHidden: persisted.waveHidden,
+ waveHiddenArtists: persisted.waveHiddenArtists,
+ dislikeTrack: (track) => setPersisted((prev) => ({
+   ...prev,
+   waveHidden: [track.id, ...prev.waveHidden.filter((id) => id !== track.id)].slice(0, 300),
+ })),
+ hideArtistFromWave: (track) => setPersisted((prev) => {
+   const artist = primaryArtist(track).trim().toLowerCase()
+   return {
+     ...prev,
+     waveHidden: [track.id, ...prev.waveHidden.filter((id) => id !== track.id)].slice(0, 300),
+     waveHiddenArtists: artist
+       ? [artist, ...prev.waveHiddenArtists.filter((name) => name !== artist)].slice(0, 200)
+       : prev.waveHiddenArtists,
+   }
+ }),
+ restoreWaveHidden: () => setPersisted((prev) => ({ ...prev, waveHidden: [], waveHiddenArtists: [] })),
     current,
     currentId: current?.id ?? null,
     playing,

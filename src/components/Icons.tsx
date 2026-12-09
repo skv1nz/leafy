@@ -136,6 +136,13 @@ export const IconDownload = ({ size = 19, strokeWidth = 1.7 }: IconProps) => (
   <svg {...base(size)} strokeWidth={strokeWidth}><path d="M12 4.2v10.4" /><path d="m7.6 10.4 4.4 4.4 4.4-4.4" /><path d="M5 19.4h14" /></svg>
 )
 
+export const IconThumbDown = ({ size = 18, strokeWidth = 1.6 }: IconProps) => (
+  <svg {...base(size)} strokeWidth={strokeWidth}>
+    <path d="M14.5 3.5H9.8a2 2 0 0 0-1.9 1.4l-2.4 7.2h6.1l-1.1 4.1a2.2 2.2 0 0 0 2.1 2.8l4.2-8.2V3.5Z" />
+    <path d="M14.5 10.8H19a2 2 0 0 0 2-2V5.5a2 2 0 0 0-2-2h-3" />
+  </svg>
+)
+
 export const IconClose = ({ size = 18, strokeWidth = 1.8 }: IconProps) => (
   <svg {...base(size)} strokeWidth={strokeWidth}><path d="m6 6 12 12M18 6 6 18" /></svg>
 )

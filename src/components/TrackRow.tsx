@@ -6,7 +6,7 @@ import { formatCount, formatTime } from '../lib/format'
 import { Cover } from './Cover'
 import { LikeButton } from './LikeButton'
 import { PlaylistMenu } from './PlaylistMenu'
-import { IconClose, IconDownload, IconPlay } from './Icons'
+import { IconClose, IconDownload, IconPlay, IconThumbDown } from './Icons'
 import { openDownload } from '../lib/downloadBus'
 import { FeaturedCredit } from './FeaturedCredit'
 import { primaryArtist } from '../lib/credits'
@@ -19,9 +19,11 @@ type Props = {
   /** Tighter row for long discographies: smaller cover, no genre, no listener count. */
   dense?: boolean
   onRemove?: () => void
+  /** Reject this row from the wave; other track lists leave the action out. */
+  onDislike?: () => void
 }
 
-export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre = true, dense = false, onRemove }: Props) {
+export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre = true, dense = false, onRemove, onDislike }: Props) {
   const { playTrack, currentId, playing, togglePlay, t, locale, openArtist, prewarm, artScale } = useStore()
   const isCurrent = currentId === track.id
   const genre = GENRE_LABELS[track.genre as GenreKey]?.[locale] ?? track.genre
@@ -107,6 +109,19 @@ export const TrackRow = memo(function TrackRow({ track, index, queue, showGenre 
         >
           <IconDownload size={16} />
         </button>
+        {onDislike && (
+          <button
+            className="iconbtn"
+            title={t('discover.notForMe')}
+            aria-label={t('discover.notForMe')}
+            onClick={(event) => {
+              event.stopPropagation()
+              onDislike()
+            }}
+          >
+            <IconThumbDown size={16} />
+          </button>
+        )}
         <PlaylistMenu tracks={[track]} />
         {onRemove && (
           <button

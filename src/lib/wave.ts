@@ -13,13 +13,27 @@ const WAVE_MISFIT = /(?:^|[^a-z])(phonk|bollywood|desi|bhangra|punjabi|tamil|tel
 // a music-collection word is the kind of upload that was leaking into the wave.
 const WAVE_REGION = /(?:^|[^a-z])(hindi|indian)(?:[^a-z]|$)/i
 const WAVE_MIX = /(?:^|[^a-z])(mix|remix|blend|phonk|songs?|music|collection)(?:[^a-z]|$)/i
+// SoundCloud uploaders often post a 30-second teaser with a clean title; it plays like a broken
+// song in a wave. Search may still return these, but a radio branch must not.
+const WAVE_SNIPPET = /(?:snippet|teaser|preview|сниппет|отрывок|фрагмент)/i
 
 function isWaveMisfit(track: Track): boolean {
   const text = [track.title, track.artist, track.album, track.genre].join(' ')
   if (WAVE_MISFIT.test(text)) return true
+  if (WAVE_SNIPPET.test(text)) return true
   return WAVE_REGION.test(text) && WAVE_MIX.test(text)
 }
 export type WaveMode = 'mix' | 'familiar' | 'new'
+
+/** One real signal that put a track in the wave, with the strength it contributed. */
+export type WaveReason =
+  | { kind: 'artist'; artist: string; strength: number }
+  | { kind: 'genre'; genre: GenreKey; strength: number }
+  | { kind: 'mood'; mood: Exclude<MoodKey, 'auto'>; strength: number }
+  | { kind: 'liked'; strength: number }
+  | { kind: 'new'; strength: number }
+  | { kind: 'source'; source: Track['source']; strength: number }
+  | { kind: 'taste'; strength: number }
 
 type Affinity = { name: string; weight: number }
 
@@ -241,6 +255,9 @@ type BuildOptions = {
   plays?: Record<string, number>
   /** Free text of the wave before this one, so pressing "again" finds different songs. */
   avoid?: string[]
+  /** Rejected tracks and artists stay out of the wave until the listener restores them. */
+  hidden?: string[]
+  hiddenArtists?: string[]
 }
 
 type Scored = { track: Track; score: number; genre: GenreKey; familiar: boolean; confident: boolean }
@@ -259,6 +276,8 @@ export function buildWave(pool: Track[], taste: Taste, options: BuildOptions): T
   const limit = options.limit ?? 24
   const plays = options.plays ?? {}
   const avoid = new Set(options.avoid ?? [])
+  const hidden = new Set(options.hidden ?? [])
+  const hiddenArtists = new Set((options.hiddenArtists ?? []).map((name) => name.trim().toLowerCase()))
   const likedSet = new Set(liked)
   const recent = new Map(history.map((id, index) => [id, index]))
   const moodGenres = new Set(MOOD_GENRES[mood])
@@ -277,13 +296,14 @@ export function buildWave(pool: Track[], taste: Taste, options: BuildOptions): T
   for (const track of dedupeTracks(pool)) {
     if (isJunkTrack(track)) continue
     if (isWaveMisfit(track)) continue
+    const artist = (track.mainArtist ?? track.artist).trim().toLowerCase()
+    if (hidden.has(track.id) || hiddenArtists.has(artist)) continue
     // Hour-long DJ sets and radio shows are real releases, but they do not belong in a wave of
     // songs: they crowd out tracks and make the next button feel like a podcast player.
     if (track.duration > 15 * 60) continue
     const real = hasRealGenre(track)
     const guess = real ? { genre: track.genre as GenreKey, confident: true } : guessGenre(track)
     const genre = guess.genre
-    const artist = (track.mainArtist ?? track.artist).toLowerCase()
     const affinity = (artistWeight.get(artist) ?? 0) / maxArtistWeight
     const genreAffinity = (genreWeight.get(genre) ?? 0) / maxGenreWeight
     let score = hash(track.id + ':' + mood + ':' + turn) * 0.8
@@ -355,4 +375,53 @@ export function buildWave(pool: Track[], taste: Taste, options: BuildOptions): T
     take(row)
   }
   return out
+}
+
+
+/**
+ * Explain the hero with the same signals the ranking used. The old copy always named the
+ * listener's all-time artist and genre, which is why a GONE.Fludd track could be described as
+ * an indie branch from someone else. Recomputing the contributions keeps the explanation true
+ * for the song that is actually on screen, and leaves it short enough to read at a glance.
+ */
+export function waveReasons(
+  track: Track,
+  taste: Taste,
+  options: Pick<BuildOptions, 'mood' | 'mode' | 'liked'>,
+): WaveReason[] {
+  const artist = (track.mainArtist ?? track.artist).trim().toLowerCase()
+  const maxArtistWeight = Math.max(1, ...taste.artistWeights.map((entry) => entry.weight))
+  const maxGenreWeight = Math.max(1, ...taste.genreWeights.map((entry) => entry.weight))
+  const artistWeight = new Map(taste.artistWeights.map((entry) => [entry.name, entry.weight] as const))
+  const genreWeight = new Map(taste.genreWeights.map((entry) => [entry.name, entry.weight] as const))
+  const artistAffinity = (artistWeight.get(artist) ?? 0) / maxArtistWeight
+  const real = hasRealGenre(track)
+  const guess = real ? { genre: track.genre as GenreKey, confident: true } : guessGenre(track)
+  const genre = guess.genre
+  const genreAffinity = (genreWeight.get(genre) ?? 0) / maxGenreWeight
+  const knownArtist = taste.artistWeights.some((entry) => entry.name === artist)
+  const reasons: WaveReason[] = []
+
+  if (artistAffinity > 0.18) {
+    reasons.push({ kind: 'artist', artist: track.mainArtist ?? track.artist, strength: artistAffinity * (options.mode === 'familiar' ? 3.4 : options.mode === 'new' ? 1.1 : 2.4) })
+  }
+  if (MOOD_GENRES[options.mood].includes(genre)) {
+    reasons.push({ kind: 'mood', mood: options.mood, strength: 2.1 })
+  }
+  if (taste.topGenres.includes(genre) || (guess.confident && genreAffinity > 0.18)) {
+    reasons.push({ kind: 'genre', genre, strength: 0.9 + genreAffinity * 3.2 })
+  }
+  if (options.liked.includes(track.id)) {
+    reasons.push({ kind: 'liked', strength: 1.15 })
+  }
+  // Novelty is a real part of every branch, not just the "new" character: an artist absent
+  // from the listener's library is new to them in any mode.
+  if (!knownArtist) reasons.push({ kind: 'new', strength: options.mode === 'new' ? 1.2 : 1 })
+  if (track.source !== 'leefy') {
+    reasons.push({ kind: 'source', source: track.source, strength: 0.15 })
+  }
+  // No stronger signal is not a reason to invent one: a ranked song still matches the taste it
+  // was ranked by, and saying exactly that is more honest than claiming it came from history.
+  if (reasons.length === 0) reasons.push({ kind: 'taste', strength: 0.1 })
+  return reasons.sort((left, right) => right.strength - left.strength).slice(0, 3)
 }
