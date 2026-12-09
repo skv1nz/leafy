@@ -31,6 +31,37 @@ function adoptProfileFolder() {
 }
 adoptProfileFolder()
 
+// One stable identity for the taskbar, notifications and the Start menu entry. Without it
+// Windows treats every launch as an anonymous script host and the search index has nothing
+// to group the shortcut under.
+const APP_USER_MODEL_ID = 'com.leafy.player'
+if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID)
+
+/**
+ * A portable app has no installer, so Windows Search does not know it exists: it indexes the
+ * Start menu, not arbitrary folders on D:. A shortcut there is what turns the exe into an app
+ * that appears in search, in "All apps" and in the Open-with list. It is rewritten on every
+ * launch, which also fixes the target after the folder has been moved.
+ */
+function ensureStartMenuShortcut() {
+  if (process.platform !== 'win32') return
+  try {
+    const programs = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+    fs.mkdirSync(programs, { recursive: true })
+    const ok = shell.writeShortcutLink(path.join(programs, 'Leafy.lnk'), 'create', {
+      target: process.execPath,
+      cwd: path.dirname(process.execPath),
+      description: 'Leafy — музыкальный плеер',
+      icon: process.execPath,
+      iconIndex: 0,
+      appUserModelId: APP_USER_MODEL_ID,
+    })
+    if (!ok) logLine('start menu shortcut was not written')
+  } catch (error) {
+    logLine('start menu shortcut failed: ' + (error && error.message ? error.message : String(error)))
+  }
+}
+
 // The hidden player is opened by a click in the app, but Chromium does not carry that gesture
 // into a second window: without this switch the embed arrives paused and the engine waits for
 // a state that never comes.
@@ -1171,6 +1202,7 @@ app.on('second-instance', () => { showMainWindow() })
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
+    ensureStartMenuShortcut()
 
     await startMediaProxy()
  // First launch has no cache: answer the first hover from the bundled id and refresh it now.
