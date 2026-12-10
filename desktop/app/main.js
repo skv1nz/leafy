@@ -474,7 +474,8 @@ response.end(payload)
 const server = http.createServer(async (request, response) => {
 try {
 const parsed = new URL(request.url, 'http://127.0.0.1')
-logLine('proxy req ' + parsed.pathname)
+// No per-request logging here: the player makes dozens of segment requests per minute, and a
+// synchronous append to a file for each of them was pure overhead on the render path.
 if (parsed.pathname === '/api') {
 const audio = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8' }
 const url = parsed.searchParams.get('u') || ''
