@@ -1,7 +1,7 @@
 import type { Track } from './types'
 import { mediaProxyUrl, prefetchMedia } from '../lib/media'
 import { latinKey, normalizeTitle } from './artistCatalog'
-import { findSoundcloudFullTrack, getSoundcloudClientId, resolveSoundcloudStream, type SoundcloudStream } from '../sources/soundcloud'
+import { findSoundcloudFullTrack, getSoundcloudClientId, isArtistPage, resolveSoundcloudStream, soundcloudUploader, type SoundcloudStream } from '../sources/soundcloud'
 import { searchSources } from '../sources'
 import { youtubeSource } from '../sources/youtube'
 import { getCachedUrl } from '../audio/offline'
@@ -90,14 +90,25 @@ export async function* playableVariants(
  // thirty seconds and reads as a broken track. The full recording is looked up by the title
  // without the teaser label, and the cut itself is only offered once nothing better exists.
  const teaser = isSnippetTrack(track)
- const ownId = track.source === 'soundcloud' && !teaser ? track.id.replace(/^sc-/, '') : undefined
+ let ownId = track.source === 'soundcloud' && !teaser ? track.id.replace(/^sc-/, '') : undefined
+ // A stored row may point at a page that only re-uploaded the song: that page plays the wrong file
+ // and its profile opens as a fake artist. Ask who posted the upload before trusting it, and let
+ // the official look-up below take over when the page is not the artist's own.
+ if (ownId && clientId) {
+ const upload = await soundcloudUploader(ownId, clientId).catch(() => undefined)
+ if (upload && !upload.verified && !isArtistPage(upload.page, track.artist)) ownId = undefined
+ }
 
+ let triedOwn = false
  if (ownId) {
  const stream = await soundcloudStream(ownId, clientId, allowRefresh)
  if (stream) {
  seen.add(stream.url)
  prefetchMedia(stream.url)
+ // Reaching the next line means this stream did not play, so a search for the official
+ // upload is now worth its round-trip.
  yield withStream(track, stream)
+ triedOwn = true
  }
  }
 
@@ -107,7 +118,7 @@ export async function* playableVariants(
  // A teaser's own runtime is half a minute, so the length check has to be dropped when the
  // search is for the song it advertises; otherwise only another cut could ever match.
  const lookupLength = teaser ? 0 : track.duration
- const fallbackId = track.cloudId ?? (ownId ? undefined : clientId ? await findSoundcloudFullTrack(lookupTitle, track.artist, clientId, lookupLength, allowRefresh) : undefined)
+ const fallbackId = track.cloudId ?? (!triedOwn && clientId ? await findSoundcloudFullTrack(lookupTitle, track.artist, clientId, lookupLength, allowRefresh) : undefined)
  if (fallbackId && String(fallbackId) !== ownId) {
  const stream = await soundcloudStream(fallbackId, clientId, allowRefresh)
  if (stream && !seen.has(stream.url)) {

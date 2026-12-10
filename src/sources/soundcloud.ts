@@ -158,6 +158,85 @@ const FULL_CACHE = new Map<string, Promise<number | null>>()
 
 type SoundcloudSearchHit = SoundcloudTrack & { policy?: string; streamable?: boolean }
 
+/** Two names that mean the same act: "Gone.Fludd", "GONE.FLUDD", "Gone Fludd Music". */
+function sameAct(left: string, right: string): boolean {
+  if (!left || !right) return false
+  return left === right || left.includes(right) || right.includes(left)
+}
+
+function pageKey(item: SoundcloudTrack): string {
+  return normalizeTitle(item.user?.username ?? '')
+}
+
+/** The artist the uploader typed into their own metadata. */
+function creditKey(item: SoundcloudTrack): string {
+  return normalizeTitle(item.publisher_metadata?.artist ?? '')
+}
+
+/** The "Artist - Title" prefix, which is what a re-upload usually copies from the original. */
+function titleCreditKey(item: SoundcloudTrack): string {
+  const prefix = String(item.title || '').match(/^(.{2,60}?)\s+[-–—]\s+(.{2,})$/u)
+  return prefix ? normalizeTitle(prefix[1]) : ''
+}
+
+/**
+ * Whether a row names an artist that its own page does not back up. SoundCloud fills publisher
+ * metadata from whatever the uploader typed, so a re-upload page can claim "GONE.Fludd" as the
+ * artist while the page itself is called "narkofugly" — that is exactly the fake artist the source
+ * link used to open. A page may only speak for an artist it is named after; verified channels and
+ * honest credits ("GONE.Fludd, qvax") are left alone.
+ */
+function honestUpload(item: SoundcloudTrack): boolean {
+  const page = pageKey(item)
+  if (!page) return false
+  const credit = creditKey(item)
+  const prefix = titleCreditKey(item)
+  // A title that credits somebody the page is not and the metadata does not mention is a re-upload:
+  // "GONE.Fludd - Код Гиас (full)" on a page called "coldcoreagain" is not GONE.Fludd's upload.
+  if (prefix && !sameAct(prefix, page) && !sameAct(prefix, credit) && !item.user?.verified) return false
+  if (credit && !sameAct(page, credit) && !sameAct(prefix, credit)) return false
+  return true
+}
+
+/** Whether a SoundCloud page name belongs to the given artist ("GONE.FLUDD" vs "Gone.Fludd"). */
+export function isArtistPage(pageName: string, artist: string): boolean {
+  return sameAct(normalizeTitle(pageName), normalizeTitle(artist))
+}
+
+// A stored row can point at a page that only re-uploaded the song, and that page both plays the
+// wrong file and opens the wrong artist. The upload's own page name decides, so it is kept for the
+// session: one request per track, shared with the stream resolution below.
+const uploaderCache = new Map<string, { page: string; verified: boolean; at: number }>()
+const UPLOADER_TTL = 25 * 60 * 1000
+
+export async function soundcloudUploader(trackId: string, clientId: string): Promise<{ page: string; verified: boolean } | undefined> {
+  const cached = uploaderCache.get(trackId)
+  if (cached && Date.now() - cached.at < UPLOADER_TTL) return cached
+  const payload = await httpJson<{ user?: { username?: string; verified?: boolean } }>({
+    url: `https://api-v2.soundcloud.com/tracks/${encodeURIComponent(trackId)}?client_id=${encodeURIComponent(clientId)}`,
+  })
+  const page = payload.user?.username?.trim() || ''
+  if (!page) return undefined
+  const value = { page, verified: Boolean(payload.user?.verified), at: Date.now() }
+  uploaderCache.set(trackId, value)
+  return value
+}
+
+/**
+ * Whether the upload comes from the artist's own page. Only a page named after the artist, a
+ * verified page of that artist, or a page whose name is the credited act counts: a stranger's page
+ * that merely mentions the artist in its metadata never does, because that is how re-uploads posed
+ * as official artists.
+ */
+function officialUpload(item: SoundcloudTrack, artistKey: string): boolean {
+  const page = pageKey(item)
+  if (!page) return false
+  if (page === artistKey) return true
+  if (item.user?.verified && sameAct(page, artistKey)) return true
+  const credit = creditKey(item)
+  return Boolean(credit) && sameAct(credit, artistKey) && sameAct(credit, page)
+}
+
 /**
  * Previews stop at 30 s and video rows should not need their video: ask SoundCloud for the real
  * upload by title. A full-length target must also match the recording length; a preview does not.
@@ -169,11 +248,10 @@ export function findSoundcloudFullTrack(title: string, artist: string, clientId:
  const target = normalizeTitle(title)
  const artistKey = normalizeTitle(artist)
  const near = (item: SoundcloudSearchHit) => duration <= 60 || !item.duration || Math.abs(item.duration / 1000 - duration) <= Math.max(12, duration * 0.12)
- // Never accept a stranger's upload just because the titles match: the hit must belong to the
- // artist, name them in the title, or carry the same artist in publisher metadata.
- const ours = (item: SoundcloudSearchHit) => normalizeTitle(item.user?.username ?? '') === artistKey
- || normalizeTitle(item.title).includes(artistKey)
- || normalizeTitle(item.publisher_metadata?.artist ?? '').includes(artistKey)
+ // Never accept a stranger's upload just because the titles match: the hit must come from the
+ // artist's own page, name them in publisher metadata, or be a verified page of that artist.
+ // A row that only mentions the artist in its title is exactly the fake re-upload this guards on.
+ const ours = (item: SoundcloudSearchHit) => honestUpload(item) && officialUpload(item, artistKey)
  const searchOnce = async (cid: string, query: string): Promise<number | null> => {
  const url = new URL('https://api-v2.soundcloud.com/search/tracks')
  url.searchParams.set('q', query)
@@ -242,11 +320,13 @@ function playableRow(item: SoundcloudTrack): boolean {
  */
 function officialRows(items: SoundcloudTrack[]): SoundcloudTrack[] {
   const rank = (item: SoundcloudTrack) =>
-    (item.publisher_metadata?.artist ? 4 : 0) + (item.user?.verified ? 2 : 0) + (item.policy === 'ALLOW' && item.streamable ? 1 : 0)
+    (item.publisher_metadata?.artist ? 8 : 0) + (item.user?.verified ? 4 : 0) + (item.policy === 'ALLOW' && item.streamable ? 1 : 0)
   const bySong = new Map<string, SoundcloudTrack>()
   for (const item of items) {
-    const credit = item.publisher_metadata?.artist || item.user?.username || ''
-    const key = `${normalizeTitle(item.title)}|${normalizeTitle(credit)}|${Math.round(item.duration / 1000)}`
+    // Only the song and its length identify a recording here. The page name used to be part of the
+    // key, so the artist's own upload and a fan re-upload of the same song both survived, and the
+    // duplicate pointed the listener at a stranger's page.
+    const key = `${normalizeTitle(item.title)}|${Math.round(item.duration / 1000)}`
     const best = bySong.get(key)
     if (!best || rank(item) > rank(best)) bySong.set(key, item)
   }
@@ -307,7 +387,9 @@ async function fetchPage(query: string, clientId: string, offset: number): Promi
   url.searchParams.set('offset', String(offset))
   const payload = await httpJson<{ collection?: SoundcloudTrack[] }>({ url: url.toString() })
   const raw = payload.collection ?? []
-  const items = officialRows(raw.filter(playableRow))
+  // Re-uploads of somebody else's song are not results: the listener asked for the artist, not for
+  // a page that reposted them. Rows from the artist's own page and label uploads stay untouched.
+  const items = officialRows(raw.filter((item) => playableRow(item) && honestUpload(item)))
   return { tracks: items.map(toTrack), hasMore: raw.length >= PAGE_SIZE }
 }
 
