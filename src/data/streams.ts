@@ -12,6 +12,13 @@ export type StreamCredentials = { spotify: string; soundcloud: string; yandex: s
 // it is the only source besides YouTube that has the whole song.
 const PREVIEW_SOURCES = ['itunes', 'spotify', 'yandex']
 
+// SoundCloud is full of teasers: a 30-second cut of a song that the uploader titled with the song
+// name plus "сниппет". Playing one looks like a broken track (it stops after half a minute), and
+// a title search happily returns it for the real song. Rows like this are not the recording.
+export const SNIPPET = /(?<![\p{L}\p{N}])(?:снипп?ет|снипет|snippet|teaser|тизер|отрывок|фрагмент)(?![\p{L}\p{N}])/iu
+const SNIPPET_WORD_G = /(?<![\p{L}\p{N}])(?:снипп?ет|снипет|snippet|teaser|тизер|отрывок|фрагмент)(?![\p{L}\p{N}])/giu
+const SNIPPET_TAG_G = /[[(]\s*(?:snippet|teaser|снипп?ет|снипет)[^)\]]{0,24}[)\]]/giu
+
 export type StreamPolicy = {
   /** A whole song found on YouTube Music, played in the app's hidden window. */
   youtube: boolean
@@ -30,13 +37,15 @@ function withStream(track: Track, stream: SoundcloudStream): Track {
 
 async function soundcloudStream(id: string | number, clientId: string | undefined, allowRefresh = true): Promise<SoundcloudStream | undefined> {
  if (!id) return undefined
- const first = clientId ? await resolveSoundcloudStream(String(id), clientId).catch(() => undefined) : undefined
+ // A refresh skips the cached signature: the CDN refuses one that has run out, and the caller
+ // only gets here because the previous attempt made no sound.
+ const first = clientId ? await resolveSoundcloudStream(String(id), clientId, { refresh: true }).catch(() => undefined) : undefined
  if (first || !allowRefresh) return first
  // A stale public id answers with 401, which used to send a SoundCloud row straight to a
  // thirty-second preview. Ask the shell for a fresh id and retry the same upload once.
  const fresh = await getSoundcloudClientId(true)
  if (!fresh || fresh === clientId) return first
- return resolveSoundcloudStream(String(id), fresh).catch(() => undefined)
+ return resolveSoundcloudStream(String(id), fresh, { refresh: true }).catch(() => undefined)
 }
 
 /**
@@ -77,7 +86,11 @@ export async function* playableVariants(
  // requests; a blocked one gets a real fallback instead of the dead "no source" row.
  const clientId = credentials.soundcloud.trim() || await getSoundcloudClientId()
  const allowRefresh = !credentials.soundcloud.trim()
- const ownId = track.source === 'soundcloud' ? track.id.replace(/^sc-/, '') : undefined
+ // A library row that came from a teaser is the teaser, not the song: playing it stops after
+ // thirty seconds and reads as a broken track. The full recording is looked up by the title
+ // without the teaser label, and the cut itself is only offered once nothing better exists.
+ const teaser = isSnippetTrack(track)
+ const ownId = track.source === 'soundcloud' && !teaser ? track.id.replace(/^sc-/, '') : undefined
 
  if (ownId) {
  const stream = await soundcloudStream(ownId, clientId, allowRefresh)
@@ -90,7 +103,11 @@ export async function* playableVariants(
 
  // A YouTube row that already failed also lands here. Matching its recording on SoundCloud
  // is what turns "no available source" into a playable song for blocked or removed videos.
- const fallbackId = track.cloudId ?? (ownId ? undefined : clientId ? await findSoundcloudFullTrack(track.title, track.artist, clientId, track.duration, allowRefresh) : undefined)
+ const lookupTitle = teaser ? stripSnippetTag(track.title) || track.title : track.title
+ // A teaser's own runtime is half a minute, so the length check has to be dropped when the
+ // search is for the song it advertises; otherwise only another cut could ever match.
+ const lookupLength = teaser ? 0 : track.duration
+ const fallbackId = track.cloudId ?? (ownId ? undefined : clientId ? await findSoundcloudFullTrack(lookupTitle, track.artist, clientId, lookupLength, allowRefresh) : undefined)
  if (fallbackId && String(fallbackId) !== ownId) {
  const stream = await soundcloudStream(fallbackId, clientId, allowRefresh)
  if (stream && !seen.has(stream.url)) {
@@ -101,10 +118,20 @@ export async function* playableVariants(
  }
 
  // A YouTube row already names its exact video; every other row still gets a full-length
- // look-up, because that link is the only honest alternative to a preview.
+ // look-up, because that link is the only honest alternative to a preview. A teaser is searched
+ // by the song's own name, so the label in the title cannot spoil the match.
  if (!isYoutubeRow) {
- const video = await findYouTubeMatch(track)
+ const video = await findYouTubeMatch(teaser ? { ...track, title: lookupTitle, duration: 0 } : track)
  if (video && policy.youtube) yield video
+ }
+ // No full recording of the advertised song exists: the cut is still what the row holds, so it
+ // is offered instead of an unrelated thirty-second preview of somebody else's upload.
+ if (teaser) {
+ const own = await soundcloudStream(track.id.replace(/^sc-/, ''), clientId, allowRefresh)
+ if (own && !seen.has(own.url)) {
+ seen.add(own.url)
+ yield withStream(track, own)
+ }
  }
  if (!policy.previews) return
 
@@ -193,6 +220,21 @@ async function previewFromOtherPlatforms(track: Track, credentials: StreamCreden
     return undefined
   }
 }
+/** Whether a row is a teaser of a song rather than the song: the player must not queue it. */
+export function isSnippetTrack(track: Track): boolean {
+  return track.source === 'soundcloud' && SNIPPET.test(track.title)
+}
+
+/** "Song (сниппет)" -> "Song": the teaser label is not part of the song's name. */
+function stripSnippetTag(title: string): string {
+  return title
+    .replace(SNIPPET_TAG_G, ' ')
+    .replace(SNIPPET_WORD_G, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/[\s\-–—]+$/, '')
+    .trim()
+}
+
 /** The first progressive (not HLS/YouTube) stream, for caching or saving a real file. */
 /** Best downloadable variant: a direct file wins, HLS is accepted and fetched segment by segment. */
 export async function resolveDownloadStream(track: Track, credentials: StreamCredentials): Promise<Track | undefined> {

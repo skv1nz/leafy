@@ -4,6 +4,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 const http = require('node:http')
+const { Buffer } = require('node:buffer')
 const { Readable } = require('node:stream')
 const { createUpdater } = require('./updater')
 
@@ -214,8 +215,166 @@ function resolveAsset(url) {
   const filePath = path.normalize(path.join(ROOT, relative === '/' ? 'index.html' : relative))
   return filePath.startsWith(ROOT) ? filePath : null
 }
+// The document and the folders it loads. Anything else asked of app:// is a page the app never
 
 let mediaPort = 0
+
+// A rejected net.fetch() (ERR_FAILED, a reset socket) used to surface as an uncaught rejection
+// and, on some builds, as a dialog. Every proxy call goes through this instead: it answers the
+// caller with a response it can check, and the log keeps the reason.
+async function safeFetch(key, init) {
+  try {
+    return await net.fetch(String(key), init)
+  } catch (error) {
+    const reason = String(error && error.message ? error.message : error)
+    logLine('proxy fetch failed: ' + reason + ' key=' + JSON.stringify(key).slice(0, 200) + ' type=' + typeof key)
+    // A response with no body is the safe answer: an empty byte range made Chromium reject the
+    // pair before the renderer ever saw the status, so the caller could not tell a refusal from
+    // a dead connection.
+    return new Response(null, { status: 502, statusText: 'proxy failed' })
+  }
+}
+
+// net.fetch() hands back the decoded body while the head still describes the compressed one:
+// a 3.2 KB JSON arrived under a "content-length: 1383". The proxy passed that pair on and
+// Chromium discarded the answer as malformed (ERR_UNEXPECTED, a bare 502), which is why every
+// lookup through the proxy failed while curl on the same port worked. Only the type, the
+// ranges and the compression are worth forwarding; every length is measured here.
+const PASSTHROUGH_HEADERS = ['content-type', 'content-range', 'accept-ranges', 'content-encoding']
+function upstreamHeaders(upstream) {
+  const headers = {}
+  for (const name of PASSTHROUGH_HEADERS) {
+    const value = upstream.headers.get(name)
+    if (value) headers[name] = value
+  }
+  return headers
+}
+
+// SoundCloud answers a browser with the full JSON and truncates the very same request for a
+// plain HTTP client, and a truncated track page is what stopped the "find the real upload"
+// fallback from working at all. The hidden YouTube view is a whole Chromium, so its own
+// SoundCloud tab loads search pages as a browser would; those answers are kept here and the
+// renderer asks for them through the local proxy instead of making the request itself.
+const sniffed = new Map()
+const SNIFF_TTL = 3 * 60 * 1000
+const SNIFF_LIMIT = 160
+const sniffKey = (url) => url.split('#')[0]
+function rememberSniff(url, body, status) {
+  if (!body || status < 200 || status >= 300) return
+  sniffed.delete(sniffKey(url))
+  sniffed.set(sniffKey(url), { body, at: Date.now() })
+  while (sniffed.size > SNIFF_LIMIT) sniffed.delete(sniffed.keys().next().value)
+}
+function recallSniff(url) {
+  const entry = sniffed.get(sniffKey(url))
+  if (!entry) return null
+  if (Date.now() - entry.at > SNIFF_TTL) { sniffed.delete(sniffKey(url)); return null }
+  return entry
+}
+/** The permanent SoundCloud tab: created once, kept out of sight, reloaded only on a miss. */
+let scPage = null
+let scPageTask = null
+/** Give a SoundCloud URL to that tab, so a whole browser answers it and the answer is kept. */
+const SOUNDCLOUD_PAGE = /^https:\/\/(?:[\w-]+\.)?soundcloud\.com\//i
+function scNavigate(url) {
+  if (!SOUNDCLOUD_PAGE.test(url)) return false
+  return Boolean(scTab(url))
+}
+
+function scTab(url) {
+  if (!mainWindow || mainWindow.isDestroyed()) return null
+  try {
+    if (!scPage || scPage.isDestroyed()) {
+      scPage = new BrowserWindow({
+        show: false,
+        skipTaskbar: true,
+        type: 'toolbar',
+        parent: mainWindow,
+        focusable: false,
+        width: 520,
+        height: 360,
+        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, images: false, partition: 'persist:leafy-youtube' },
+      })
+      scPage.webContents.setUserAgent(YT_UA)
+      scPage.setOpacity(0)
+      scPage.setIgnoreMouseEvents(true)
+    }
+    const load = scPage.webContents.loadURL(url)
+    if (load && typeof load.catch === 'function') load.catch(() => undefined)
+    return true
+  } catch (error) {
+    logLine('sc tab: ' + String(error && error.message ? error.message : error))
+    return null
+  }
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+async function soundcloudPageJson(url) {
+  const hit = recallSniff(url)
+  if (hit) return { ok: true, status: 200, body: hit.body, source: 'cache' }
+  // A shared visit is already loading this page: wait for its answer instead of racing it.
+  if (scPageTask) {
+    for (let tick = 0; tick < 20; tick += 1) {
+      const ready = recallSniff(url)
+      if (ready) return { ok: true, status: 200, body: ready.body, source: 'shared' }
+      if (!scPageTask) break
+      await sleep(120)
+    }
+  }
+  const opened = scTab(url)
+  if (!opened) {
+    // No browser to ask: answer from the plain client, which at least parses for short pages.
+    return await fetchJsonDirect(url, 'https://soundcloud.com/')
+  }
+  // The plain client answers a track page in well under a second with the complete JSON, so it
+  // starts together with the tab instead of after it. Whichever answers first wins, and the tab
+  // keeps going in the background: whatever it receives lands in the cache for later requests.
+  const directTask = fetchJsonDirect(url, 'https://soundcloud.com/')
+  const tabTask = (async () => {
+    const started = Date.now()
+    while (Date.now() - started < 9000) {
+      if (!scPage || scPage.isDestroyed()) return null
+      const candidate = recallSniff(url)
+      if (candidate) { rememberSniff(url, candidate.body, 200); return candidate }
+      await sleep(120)
+    }
+    return null
+  })()
+  scPageTask = tabTask.finally(() => { scPageTask = null })
+  const first = await Promise.race([
+    directTask.then((answer) => (answer.ok ? answer : null)),
+    tabTask.then((answer) => (answer ? { ok: true, status: 200, body: answer.body, source: 'tab' } : null)),
+  ])
+  if (first) return first
+  const direct = await directTask
+  if (direct.ok) return { ...direct, source: 'direct' }
+  const late = recallSniff(url)
+  if (late) return { ok: true, status: 200, body: late.body, source: 'tab' }
+  return { ok: false, status: 0, body: '', error: direct.error || 'no sniffed answer' }
+}
+const BROWSER_HEADERS = {
+  Accept: 'application/json, text/plain, */*',
+  'Accept-Language': 'en-US,en;q=0.9',
+  Referer: 'https://soundcloud.com/',
+  Origin: 'https://soundcloud.com',
+  'Sec-Fetch-Dest': 'empty',
+  'Sec-Fetch-Mode': 'cors',
+  'Sec-Fetch-Site': 'same-site',
+}
+// Answers an API endpoint with the text its caller means to forward. The body is taken as text so
+// the /api route can hand it to the renderer verbatim; a decoded document was written out as
+// "[object Object]" and every renderer lookup failed on it.
+async function fetchJsonDirect(url, referer) {
+  try {
+    const headers = { ...BROWSER_HEADERS, 'User-Agent': YT_UA }
+    if (referer) headers.Referer = referer
+    const response = await net.fetch(String(url), { headers })
+    const body = await response.text()
+    return { ok: response.ok, status: response.status, body }
+  } catch (error) {
+    logLine('direct failed: ' + String(error && error.message ? error.message : error))
+    return { ok: false, status: 0, body: '', error: String(error && error.message ? error.message : error) }
+  }
+}
 
 function startMediaProxy() {
 // SoundCloud CDN edges can answer a manifest request slowly or never. SoundCloud prefetching and
@@ -229,6 +388,39 @@ manifestCache.set(key, entry)
 while (manifestCache.size > MANIFEST_LIMIT) manifestCache.delete(manifestCache.keys().next().value)
 }
 const manifestInflight = new Map()
+/**
+ * A playlist is fetched through this proxy, so its own address here is 127.0.0.1/proxy. hls.js
+ * resolves a relative segment name against the address it loaded the playlist from, which turned
+ * "seg-1.m4s" into a request for this proxy with no signature at all: the CDN answered 400 and the
+ * player sat on "preparing sound" forever. Every URI in a playlist is rewritten to its absolute
+ * upstream address, so a resolution later can only produce the real CDN link.
+ */
+function absolutizePlaylist(text, base) {
+  if (!/^#EXTM3U/.test(text.trimStart())) return text
+  // hls.js loads fragments in a worker where a custom loader is not available, so a playlist that
+  // still points at the CDN sends the worker straight into the missing CORS headers. Pointing every
+  // URI at this proxy keeps the worker usable and CORS-free.
+  const through = (uri) => {
+    try {
+      const absolute = new URL(uri, base).toString()
+      if (!/^https?:/i.test(absolute)) return absolute
+      return 'http://127.0.0.1:' + mediaPort + '/proxy?u=' + encodeURIComponent(absolute)
+    } catch {
+      return uri
+    }
+  }
+  return text.split('\n').map((line) => {
+    const trimmed = line.trim()
+    if (!trimmed) return line
+    // Tag attributes carry addresses too: EXT-X-MAP, EXT-X-KEY, EXT-X-MEDIA, EXT-X-I-FRAME-STREAM-INF.
+    if (trimmed.startsWith('#EXT-X-MAP') || trimmed.startsWith('#EXT-X-KEY') || trimmed.startsWith('#EXT-X-MEDIA') || trimmed.startsWith('#EXT-X-I-FRAME-STREAM-INF')) {
+      return line.replace(/URI="([^"]+)"/g, (_match, uri) => 'URI="' + through(uri) + '"')
+    }
+    if (trimmed.startsWith('#')) return line
+    return through(trimmed)
+  }).join('\n')
+}
+
 const loadManifest = (key, headers) => {
 const cached = manifestCache.get(key)
 if (cached && Date.now() - cached.at < MANIFEST_TTL) return Promise.resolve(cached)
@@ -239,14 +431,20 @@ const startedAt = Date.now()
 let lastError = null
 // A cold SoundCloud edge occasionally accepts the connection and then never answers. Without
 // a deadline the promise stayed pending forever, so both the prefetch and hls.js waited on it
-// and the track never started. Two bounded attempts recover from a single dead connection.
+// and the track never started. Two short attempts recover from a single dead connection without
+// spending four seconds on a host that is simply not going to answer.
 for (let attempt = 0; attempt < 2; attempt++) {
 const controller = new AbortController()
-const timer = setTimeout(() => controller.abort(), 4500)
+const timer = setTimeout(() => controller.abort(), 2200)
 try {
-const upstream = await net.fetch(key, { headers, redirect: 'follow', signal: controller.signal })
-const body = Buffer.from(await upstream.arrayBuffer())
+const upstream = await safeFetch(String(key), { headers, redirect: 'follow', signal: controller.signal })
+const raw = Buffer.from(await upstream.arrayBuffer())
 const type = upstream.headers.get('content-type') || 'application/vnd.apple.mpegurl'
+// The playlist is text, but an fMP4 init file shares the same request sometimes; rewriting
+// only a real playlist keeps binary data untouched.
+const body = /mpegurl/i.test(type) || raw.subarray(0, 16).toString('utf8').trimStart().startsWith('#EXTM3U')
+  ? Buffer.from(absolutizePlaylist(raw.toString('utf8'), upstream.url || String(key)), 'utf8')
+  : raw
 const entry = { status: upstream.status, body, type, at: Date.now() }
 if (upstream.ok) cacheManifest(key, entry)
 if (Date.now() - startedAt > 700) logLine('proxy manifest ' + (Date.now() - startedAt) + 'ms status ' + upstream.status + ' attempt ' + (attempt + 1) + ' range ' + Boolean(headers.Range))
@@ -262,13 +460,47 @@ throw lastError
 manifestInflight.set(key, task)
 return task
 }
+const sendBuffer = (response, status, headers, body) => {
+const payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body == null ? '' : body), 'utf8')
+const merged = { ...headers }
+for (const name of Object.keys(merged)) {
+// A duplicated or stale length makes the response invalid, and Node then answers the pair
+// with a bare TypeError. Byte counts only, never a character count.
+if (name.toLowerCase() === 'content-length') delete merged[name]
+}
+response.writeHead(status, { ...merged, 'Content-Length': payload.length })
+response.end(payload)
+}
 const server = http.createServer(async (request, response) => {
 try {
 const parsed = new URL(request.url, 'http://127.0.0.1')
+logLine('proxy req ' + parsed.pathname)
+if (parsed.pathname === '/api') {
+const audio = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8' }
+const url = parsed.searchParams.get('u') || ''
+let data
+const answer = url ? await soundcloudPageJson(url) : null
+if (!url) {
+  const tabPage = scPage && !scPage.isDestroyed() ? scPage.webContents.getURL() : ''
+  data = JSON.stringify({ tab: tabPage, sniffed: sniffed.size })
+} else if (!answer.ok || !answer.body) {
+  // The route answers with a status the renderer can act on instead of a 200 carrying a
+  // placeholder: a broken lookup used to look like a real but empty document.
+  if (!response.headersSent) response.writeHead(answer.status || 502, audio)
+  response.end(JSON.stringify({ error: answer.error || 'lookup failed' }))
+  return
+} else {
+  data = answer.body
+}
+// The body is the endpoint's own JSON text, handed over exactly as it arrived.
+sendBuffer(response, 200, audio, data)
+return
+}
 if (parsed.pathname !== '/proxy') { response.writeHead(404); response.end('not found'); return }
 const target = parsed.searchParams.get('u')
-if (!target) { response.writeHead(400); response.end('no url'); return }
-const remote = new URL(target)
+let remote = null
+try { remote = new URL(String(target || '')) } catch { remote = null }
+if (!remote) { response.writeHead(400); response.end('no url'); return }
 if (!/^https?:$/.test(remote.protocol) || !hostAllowed(remote.hostname)) {
 response.writeHead(403); response.end('blocked host'); return
 }
@@ -278,14 +510,13 @@ const cors = {
 'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
 }
 const manifest = /\.m3u8($|\?)/i.test(remote.pathname + remote.search)
-const key = remote.toString()
+const key = String(remote)
 const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }
 if (request.headers.range) headers.Range = request.headers.range
 if (manifest) {
 try {
 const entry = await loadManifest(key, headers)
-response.writeHead(entry.status, { ...cors, 'Content-Type': entry.type, 'Content-Length': entry.body.length, 'Cache-Control': 'public, max-age=20' })
-response.end(entry.body)
+sendBuffer(response, 200, { ...cors, 'Content-Type': entry.type, 'Cache-Control': 'public, max-age=20' }, entry.body)
 } catch (error) {
 const message = String(error && error.message ? error.message : error)
 logLine('proxy manifest failed: ' + message)
@@ -294,12 +525,42 @@ response.end(message)
 }
 return
 }
-const upstream = await net.fetch(key, { headers, redirect: 'follow' })
-const passthrough = { ...cors, 'Cache-Control': 'no-store' }
-for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
-const value = upstream.headers.get(name)
-if (value) passthrough[name] = value
+const upstream = await safeFetch(String(key), { headers, redirect: 'follow' })
+if (upstream.status === 502 && !upstream.body) { sendBuffer(response, 502, cors, Buffer.alloc(0)); return }
+const passthrough = { ...cors, 'Cache-Control': 'no-store', ...upstreamHeaders(upstream) }
+const declared = Number(upstream.headers.get('content-length') || 0)
+// A manifest is a small text file and hls.js parses it as text, so it is read whole and handed
+// over in one piece; an edge that streams the playlist was the one place this stayed open.
+if (/mpegurl|dash\+xml/i.test(upstream.headers.get('content-type') || '')) {
+  const body = Buffer.from(await upstream.arrayBuffer())
+  sendBuffer(response, upstream.status >= 200 && upstream.status < 300 ? 200 : upstream.status, { ...passthrough, 'Content-Type': upstream.headers.get('content-type') || 'application/vnd.apple.mpegurl' }, body)
+  return
 }
+// A JSON body was being handed to the renderer shorter than the head had just promised. The
+// renderer then stopped the read when the parser reported an error, and the app saw a broken
+// response -- search rows landed, but a track page used by the fallback lookup did not.
+// Small bodies are read whole, verified against the declared length and written in one piece,
+// so every byte reaches the page or the caller sees an error. Media keeps streaming.
+const small = /json|text/i.test(upstream.headers.get('content-type') || '') && (!declared || declared <= 8 * 1024 * 1024)
+if (small) {
+let body = Buffer.alloc(0)
+try {
+body = Buffer.from(await upstream.arrayBuffer())
+} catch (error) {
+logLine('proxy body failed: ' + String(error && error.message ? error.message : error))
+if (!response.headersSent) sendBuffer(response, 502, cors, Buffer.from('proxy body failed'))
+else response.destroy()
+return
+}
+// The head here is built from byte counts measured on the body itself, so a compressed or
+// chunked upstream can never hand the renderer a body longer than the length it promised.
+delete passthrough['content-length']
+delete passthrough['content-encoding']
+if (declared && body.length !== declared) passthrough['Cache-Control'] = 'no-store'
+sendBuffer(response, upstream.status, passthrough, body)
+return
+}
+delete passthrough['content-length']
 response.writeHead(upstream.status, passthrough)
 if (!upstream.body) { response.end(); return }
 // A radio stream can drop mid-song (net::ERR_CONNECTION_RESET). Unhandled, the rejection
@@ -310,7 +571,7 @@ stream.on('error', (error) => { logLine('proxy stream failed: ' + String(error &
 response.on('close', () => { if (!stream.destroyed) stream.destroy() })
 stream.pipe(response)
 } catch (error) {
-logLine('proxy fetch failed: ' + String(error && error.message ? error.message : error))
+logLine('proxy failed: ' + String(error && error.message ? error.message : error))
 if (!response.headersSent) {
 const cors = {
 'Access-Control-Allow-Origin': '*',
@@ -397,6 +658,40 @@ function ensureYouTubeWindow() {
   ytWindow.setIgnoreMouseEvents(true)
   ytWindow.webContents.setUserAgent(YT_UA)
  ytWindow.webContents.on('did-finish-load', () => { void ytWindow?.webContents.insertCSS('video{display:none!important}') })
+// Every SoundCloud answer this browser receives is the complete one, so keep it for the
+// renderer. Only JSON endpoints are worth the memory; audio bytes never reach the cache.
+try {
+  const debug = ytWindow.webContents.debugger
+  const onMessage = (_event, method, params, sessionId) => {
+    if (method !== 'Network.responseReceived') return
+    const response = params && params.response
+    if (!response) return
+    logLine('sc resp ' + (Number(response.status) || 0) + ' ' + String(response.url || '').slice(0, 70))
+    if (!/^https:\/\/(api-v2|api)\.soundcloud\.com\//.test(response.url || '')) return
+    const status = Number(response.status) || 0
+    if (status < 200 || status >= 300) {
+      if (response.url.includes('api-v2.soundcloud.com')) logLine('sc net ' + status + ' ' + response.url.slice(0, 80))
+      return
+    }
+    debug.sendCommand('Network.getResponseBody', { requestId: params.requestId }, sessionId).then((body) => {
+      if (!body || !body.body) { logLine('sc empty ' + response.url.slice(0, 70)); return }
+      const text = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body
+      rememberSniff(response.url, text, status)
+      logLine('sc got ' + text.length + ' ' + response.url.slice(0, 60))
+    }).catch((error) => logLine('sc body: ' + String(error && error.message ? error.message : error)))
+  }
+  debug.on('message', onMessage)
+  void debug.sendCommand('Network.enable', {}).then(() => logLine('sc sniff armed')).catch((error) => logLine('sc sniff failed: ' + String(error)))
+  // The hidden page is a Chrome tab pid, so its traffic lives in a flattened "workers"
+  // session. A top-level attach sees nothing; auto-attach forwards it with a session id.
+  debug.on('detach', (_event, reason) => logLine('sc debugger detached ' + reason))
+  void debug.sendCommand('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).then(() => {
+    try { debug.attach('1.3') } catch { /* already attached */ }
+    logLine('sc sniff attached ' + debug.isAttached())
+  }).catch((error) => logLine('sc sniff failed: ' + String(error && error.message ? error.message : error)))
+} catch (error) {
+  logLine('soundcloud sniff unavailable: ' + String(error && error.message ? error.message : error))
+}
 ytWindow.webContents.on('dom-ready', () => {
  // YouTube restores its own remembered volume when it swaps videos. That value can be far
  // above the app's slider, and waiting for the next poll is long enough to hear a blast.
@@ -1162,15 +1457,18 @@ function createWindow() {
     }
   })
 
+  // Every URL that leaves the bundle first goes to the shared tab, which answers it as a browser.
+  // Asking the real browser instead made the app depend on whichever client its host happened to
+  // be -- and SoundCloud serves a plain HTTP client a body cut in the middle of a track page.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) shell.openExternal(url)
+    if (/^https?:/i.test(url) && !scNavigate(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
 
   win.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('app://')) {
       event.preventDefault()
-      if (/^https?:/i.test(url)) shell.openExternal(url)
+      if (/^https?:/i.test(url) && !scNavigate(url)) shell.openExternal(url)
     }
   })
   // A CSP instead of a memorised list of every service the player may talk to: scripts and styles
@@ -1350,6 +1648,8 @@ ipcMain.handle('leafy:sc-client-id', async (_event, force) => {
         redirect: 'follow',
       })
       const body = await response.text()
+      // The body is already decoded here, so the declared length only matters to the caller's
+      // parser; a compressed length next to a decoded body read as a truncated answer.
       return { ok: response.ok, status: response.status, body: body.slice(0, 4000000) }
     } catch (error) {
       return { ok: false, status: 0, body: '', error: String(error && error.message ? error.message : error) }
@@ -1357,8 +1657,16 @@ ipcMain.handle('leafy:sc-client-id', async (_event, force) => {
   })
 
     protocol.handle('app', (request) => {
+      // Every app:// URL is a file from the bundled web folder: the document, its scripts, its
+      // styles, its fonts. Gating this handler on the document alone served 404 to the whole
+      // bundle, and the window stayed on the boot screen forever.
       const filePath = resolveAsset(request.url)
       if (!filePath) return new Response('Not found', { status: 404 })
+      // One window is the whole app, so a bare tab it opens (window.open, target=_blank) can
+      // never show the interface. Such a tab still becomes the newest page in the process and
+      // takes the debugger attachment away from the player and from the sniffer, so the app
+      // asks its own window to deal with the link instead of giving it a document.
+      // Relative asset URLs arrive here without a host, so the page itself is recognised by
       return net.fetch(pathToFileURL(filePath).toString())
     })
 

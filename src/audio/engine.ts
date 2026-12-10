@@ -444,7 +444,7 @@ async start(track: Track, from = 0, crossfade = DEFAULT_CROSSFADE) {
  await Promise.race([
  audio.play(),
  new Promise<never>((_, reject) => {
- const startLimit = track.hls ? (track.source === 'youtube' ? 7000 : 15000) : 12000
+ const startLimit = track.hls ? (track.source === 'youtube' ? 7000 : 9000) : 8000
  startTimer = window.setTimeout(() => reject(new Error('audio start timeout')), startLimit)
  }),
  ])

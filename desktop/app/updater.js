@@ -126,7 +126,12 @@ function createUpdater({ app, net, log, notify }) {
       if (normalizeVersion(pkg.version) !== version) return false
       await fs.promises.access(path.join(stage, 'main.js'))
       await fs.promises.access(path.join(stage, 'preload.js'))
-      await fs.promises.access(path.join(stage, 'web', 'index.html'))
+      const index = await fs.promises.readFile(path.join(stage, 'web', 'index.html'), 'utf8')
+      // A manifest is cheap to publish and a build is not: a stale or half-copied index.html that
+      // points at a bundle missing from the package left the window on the boot screen. Every
+      // script and style the document asks for has to travel with it.
+      const assets = [...index.matchAll(/(?:src|href)="\.?\/?(assets\/[^"]+)"/g)].map((match) => match[1])
+      for (const asset of assets) await fs.promises.access(path.join(stage, 'web', asset))
       return true
     } catch { return false }
   }

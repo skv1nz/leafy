@@ -110,7 +110,34 @@ export function isDesktop(): boolean {
   return Boolean(window.leafy && window.leafy.desktop)
 }
 
+// SoundCloud answers a plain HTTP client with a short body, and a cut track page is exactly what
+// broke the fallback lookup and the snippets. The shell keeps the complete answers its own browser
+// receives and serves them from the local proxy; a miss falls back to the normal bridge.
+const SOUNDCLOUD_API = /^https:\/\/(api-v2|api)\.soundcloud\.com\//i
+function sniffedBase(): string | undefined {
+  const port = window.leafy?.mediaPort
+  if (!port) return undefined
+  return `http://127.0.0.1:${port}/api`
+}
+async function sniffedText(url: string): Promise<string | undefined> {
+  if (!SOUNDCLOUD_API.test(url)) return undefined
+  const base = sniffedBase()
+  if (!base) return undefined
+  try {
+    const response = await fetch(`${base}?u=${encodeURIComponent(url)}`)
+    if (!response.ok) return undefined
+    const body = await response.text()
+    if (!body) return undefined
+    JSON.parse(body)
+    return body
+  } catch {
+    return undefined
+  }
+}
+
 export async function httpText(request: NetRequest): Promise<string> {
+  const sniffed = request.method && request.method !== 'GET' ? undefined : await sniffedText(request.url)
+  if (sniffed) return sniffed
   const bridge = window.leafy && window.leafy.http
   if (bridge) {
     const response = await bridge(request)

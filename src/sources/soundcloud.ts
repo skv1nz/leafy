@@ -6,6 +6,23 @@ import type { SourceAdapter } from './types'
 
 const PAGE_SIZE = 20
 
+// An uploader labels a teaser in the title, and that label is the only thing that keeps a
+// thirty-second cut of a full song out of the results. A title that is only a snippet word is
+// left alone: the uploader may well have named their track that way.
+// \b does not work for Cyrillic: JavaScript counts only Latin letters as word characters, so
+// "сниппет" never had a boundary and Russian teasers slipped through. The lookarounds below
+// treat any letter or digit in any script as a word character.
+const SNIPPET_WORD = /(?<![\p{L}\p{N}])(?:снипп?ет|снипет|snippet|teaser|тизер|отрывок|фрагмент|preview\s*cut)(?![\p{L}\p{N}])/iu
+// "(сниппет)", "[snippet]", "(snippet by skrill)", "(снипет ver.)": a label that wraps the cut.
+const SNIPPET_TAG = /[[(]\s*(?:snippet|teaser|снипп?ет|снипет)[^)\]]{0,24}[)\]]/iu
+const SNIPPET_QUERY = /^(?:\s*(?:snippet|teaser|снипп?ет|снипет)\s*)$/iu
+
+/** Whether a SoundCloud row is a teaser of a song rather than the song itself. */
+export function isSnippetRow(title: string): boolean {
+  if (!title || SNIPPET_QUERY.test(title)) return false
+  return SNIPPET_WORD.test(title) || SNIPPET_TAG.test(title)
+}
+
 // The desktop shell can obtain SoundCloud's public web client id, so a personal app key is
 // optional. The id rotates; the shell caches it and this module asks for a fresh one on failure.
 let publicClientId = ''
@@ -70,13 +87,34 @@ const STREAM_TTL = 25 * 60 * 1000
 const streamCache = new Map<string, { value: SoundcloudStream; at: number }>()
 const streamInflight = new Map<string, Promise<SoundcloudStream | undefined>>()
 
-export async function resolveSoundcloudStream(trackId: string, clientId: string): Promise<SoundcloudStream | undefined> {
-  const cached = streamCache.get(`${clientId}:${trackId}`)
-  if (cached && Date.now() - cached.at < STREAM_TTL) return cached.value
-  const running = streamInflight.get(`${clientId}:${trackId}`)
+/** A transcoding URL carries its own expiry, so a stream kept past it only ever answers 403. */
+function expiresAt(url: string): number | null {
+  try {
+    const stamp = Number(new URL(url).searchParams.get('expires'))
+    return stamp > 0 ? stamp : null
+  } catch {
+    return null
+  }
+}
+
+export async function resolveSoundcloudStream(trackId: string, clientId: string, options: { refresh?: boolean } = {}): Promise<SoundcloudStream | undefined> {
+  const cacheKey = `${clientId}:${trackId}`
+  const cached = streamCache.get(cacheKey)
+  // A prefetch keeps the entry hot for hls.js; a playback request asks for a live URL again
+  // instead of handing the CDN a signature that has already run out. The signature expiry is
+  // what bounds the entry, not a fixed TTL: a URL kept past its own "expires" answers 403, and
+  // that used to surface as a track that simply would not load.
+  if (cached && !options.refresh) {
+    const expiry = expiresAt(cached.value.url)
+    const live = expiry ? expiry * 1000 - 30_000 : cached.at + STREAM_TTL
+    if (Date.now() < Math.min(cached.at + STREAM_TTL, live)) return cached.value
+    streamCache.delete(cacheKey)
+  }
+  const running = options.refresh ? undefined : streamInflight.get(cacheKey)
   if (running) return running
   const task = (async () => {
-    const payload = await httpJson<{ media?: { transcodings?: SoundcloudTranscoding[] } }>({
+    // Picking a preset needs the track page; any granted one names the same media objects.
+    const payload = await httpJson<{ media?: { transcodings?: SoundcloudTranscoding[] }; policy?: string }>({
       url: `https://api-v2.soundcloud.com/tracks/${encodeURIComponent(trackId)}?client_id=${encodeURIComponent(clientId)}`,
     })
     const list = payload.media?.transcodings ?? []
@@ -85,18 +123,34 @@ export async function resolveSoundcloudStream(trackId: string, clientId: string)
     // listener saw a dead row. A progressive stream wins; a plain (unencrypted) HLS stream is the
     // next best thing. Encrypted transcodings are skipped so the caller can try another upload,
     // YouTube or a preview instead of waiting out the timeout.
-    const transcoding = list.find((item) => item.format?.protocol === 'progressive')
-      ?? list.find((item) => item.format?.protocol === 'hls')
-    if (!transcoding?.url) return undefined
-    const stream = await httpJson<{ url?: string }>({
-      url: `${transcoding.url}${transcoding.url.includes('?') ? '&' : '?'}client_id=${encodeURIComponent(clientId)}`,
-    })
-    if (!stream.url) return undefined
-    const value = { url: stream.url, hls: /m3u8/i.test(stream.url) || transcoding.format?.protocol === 'hls' }
-    streamCache.set(`${clientId}:${trackId}`, { value, at: Date.now() })
-    return value
-  })().finally(() => { streamInflight.delete(`${clientId}:${trackId}`) })
-  streamInflight.set(`${clientId}:${trackId}`, task)
+    // A protocol of "ctr-encrypted-hls" (and the older "cbcs-encrypted-hls") is FairPlay/DASH
+    // protected: hls.js has no key delivery for it, so such a link only ever hangs the player.
+    const plain = list.filter((item) => item.url && !/encrypted/i.test(String(item.format?.protocol || '')))
+    const ordered = [
+      ...plain.filter((item) => item.format?.protocol === 'progressive'),
+      ...plain.filter((item) => item.format?.protocol === 'hls'),
+      // Unknown-but-unencrypted protocols are still worth one try before giving up on the row.
+      ...plain.filter((item) => !/^(progressive|hls)$/i.test(String(item.format?.protocol || ''))),
+    ]
+    let lastError: unknown = null
+    for (const transcoding of ordered) {
+      try {
+        const stream = await httpJson<{ url?: string }>({
+          url: `${transcoding.url}${transcoding.url?.includes('?') ? '&' : '?'}client_id=${encodeURIComponent(clientId)}`,
+        })
+        if (!stream.url) continue
+        const value = { url: stream.url, hls: /m3u8/i.test(stream.url) || transcoding.format?.protocol === 'hls' }
+        streamCache.set(cacheKey, { value, at: Date.now() })
+        return value
+      } catch (error) {
+        // One preset can be refused while the next one plays; a dead first link is not the answer.
+        lastError = error
+      }
+    }
+    if (lastError) throw lastError
+    return undefined
+  })().finally(() => { streamInflight.delete(cacheKey) })
+  streamInflight.set(cacheKey, task)
   return task
 }
 
@@ -174,7 +228,11 @@ function playableRow(item: SoundcloudTrack): boolean {
   if (item.policy === 'BLOCK' || item.streamable === false) return false
   if (item.access && item.access !== 'playable') return false
   if (item.monetization_model === 'SUB_HIGH_TIER') return false
-  return !item.duration || item.duration > 30000
+  // "Title (сниппет)" is a teaser of a song, not the song. Search used to mix them into the real
+  // results, and a teaser that stops at thirty seconds reads as a broken track.
+  if (isSnippetRow(item.title)) return false
+  // An unlabelled cut is caught by its length: a full song is never half a minute.
+  return !item.duration || item.duration > 35000
 }
 
 /**
@@ -206,12 +264,19 @@ function toTrack(item: SoundcloudTrack): Track {
  const guest = credit?.split(/\s*(?:,|&|\+|\s+и\s+|\s+x\s+)\s*/i).map((name) => name.trim()).filter(Boolean)[0]
  const mainArtist = credit ? guest || credit : uploader
  let title = item.title.trim()
- // "Artist - Title" is the usual SoundCloud upload name. Drop the prefix only when it repeats the
- // artist the metadata already credits; otherwise that left side is part of the title.
+ // "Artist - Title" is the usual SoundCloud upload name, and the artist may be named twice: in
+ // front of the title and by the credit. The prefix goes away only when it names that same
+ // artist, so the song is filed under its real artist instead of a re-upload's page name.
+ // A row with no credit keeps its prefix: there the title is the only place the artist appears,
+ // and it is also what keeps an uploader who squatted a name from looking like the label.
  const prefix = title.match(/^(.{2,60}?)\s+[-–—]\s+(.{2,})$/u)
  if (prefix) {
  const left = prefix[1].trim()
- if (normalizeTitle(left) === normalizeTitle(artist) && normalizeTitle(prefix[2]) !== normalizeTitle(artist)) title = prefix[2].trim()
+ const right = prefix[2].trim()
+ const head = left.toLowerCase()
+ // "GONE.Fludd", "GONE.Fludd prod. X": the left side only has to start with the credited name.
+ const names = credit ? normalizeTitle(left) === normalizeTitle(credit) || head.startsWith(credit.toLowerCase()) : false
+ if (names && normalizeTitle(right) !== normalizeTitle(artist)) title = right
  }
  return {
  id: `sc-${item.id}`,
