@@ -30,14 +30,16 @@ const BLOBS = [
   { size: 0.76, x: -0.18, y: -0.3, right: false, bottom: true, alpha: 0.55, outer: 0.34, mid: 0.12, midAt: 0.45 },
 ]
 
-const MOTION_STEP_MS = 500
+// Two slow steps a second read as a drift; the previous half-second cadence repainted the whole
+// backdrop twice as often for a difference nobody can see.
+const MOTION_STEP_MS = 640
 // Chromium can decode an animated GIF frame by frame, which lets the backdrop paint at its own
 // pace instead of the compositor's. The <img> fallback only exists for engines without it.
 const HAS_IMAGE_DECODER = typeof window !== 'undefined' &&
   typeof (window as unknown as { ImageDecoder?: unknown }).ImageDecoder === 'function'
 // The backdrop bitmap: gradients this soft survive a five-fold upscale, and a small texture costs
 // the compositor almost nothing, unlike the four full-window gradient layers it replaces.
-const BACKDROP_PX = 620
+const BACKDROP_PX = 560
 const SPRITE_PX = 192
 
 const backdropCache = new Map<string, HTMLCanvasElement>()

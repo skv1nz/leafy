@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, type SourceStatusMap } from '../state/store'
 import { CATALOG } from '../data/catalog'
 import { GENRES, GENRE_LABELS, type GenreKey } from '../data/genres'
@@ -64,11 +64,15 @@ export function SearchView() {
  // restored, so the mount pass is skipped: only a later query edit resets the page.
  const firstQueryPass = useRef(true)
 
+  // Filtering the local catalogue is the only work a keystroke triggers. It runs against the
+  // deferred copy of the query, so the caret keeps moving at typing speed even when the list has to
+  // re-rank thousands of rows, and the results settle a frame later.
+  const deferredQuery = useDeferredValue(query)
   const local = useMemo(() => {
-    const base = query.trim() ? searchTracks(CATALOG, query) : CATALOG
+    const base = deferredQuery.trim() ? searchTracks(CATALOG, deferredQuery) : CATALOG
     const filtered = genreFilter ? base.filter((track) => track.genre === genreFilter) : base
     return filtered.slice(0, 40)
-  }, [query, genreFilter])
+  }, [deferredQuery, genreFilter])
 
   useEffect(() => {
  if (firstQueryPass.current) {

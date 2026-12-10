@@ -181,7 +181,7 @@ function SeekBar({ playing, total, onSeek, label, readPosition }: SeekBarProps) 
       if (document.body.classList.contains('lyrics-full-open')) return
       paint()
     }
-    const timer = window.setInterval(tick, 260)
+    const timer = window.setInterval(tick, 320)
     return () => window.clearInterval(timer)
   }, [playing, total, focused])
 

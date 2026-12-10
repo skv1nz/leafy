@@ -215,7 +215,7 @@ function FullProgress({ track, total, playing, onSeek }: { track: Track; total: 
     if (!playing) return
     const timer = window.setInterval(() => {
       if (!document.hidden && focused) read()
-    }, 250)
+    }, 400)
     return () => window.clearInterval(timer)
   }, [track.id, track.source, playing, focused])
 

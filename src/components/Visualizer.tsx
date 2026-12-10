@@ -23,7 +23,9 @@ export const Visualizer = memo(function Visualizer({ variant = 'bars', bars = 56
     // Live audio gets a smooth 18 fps; the idle decorative pulse is fine at 4 fps and costs far less.
     // Eighteen is where the ring stops looking steppy and where the software rasteriser stops
     // noticing: every frame here is a full-window composite on this machine.
-    const STEP_MS = idle ? 1000 / 4 : 1000 / 18
+    // Fourteen frames a second is past the point where the eye sees individual bars, and every
+    // frame is a full canvas raster; the four idle frames only keep the glow alive.
+    const STEP_MS = idle ? 1000 / 4 : 1000 / 14
     let frame = 0
     let timer = 0
     let lastDraw = 0
@@ -128,7 +130,10 @@ export const Visualizer = memo(function Visualizer({ variant = 'bars', bars = 56
           const x = i * (barWidth + gap)
           const y = canvasHeight - barHeight
           const radius = Math.min(barWidth / 2, 4 * dpr)
-          path.roundRect(x, y, barWidth, barHeight, radius)
+          // Fifty-six rounded rectangles are fifty-six arcs per frame; when the bar is only a few
+          // pixels wide the corner is invisible, and a plain rect is one path command.
+          if (radius >= 1.5) path.roundRect(x, y, barWidth, barHeight, radius)
+          else path.rect(x, y, barWidth, barHeight)
         }
         ctx.fillStyle = gradient
         ctx.fill(path)

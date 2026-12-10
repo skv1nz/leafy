@@ -683,9 +683,10 @@ watching(): boolean {
 export const engine = new AudioEngine()
 
 // SoundCloud serves HLS, so the first play has to download hls.js before it can start. Warm the
-// chunk while the app is idle instead of making the listener wait for it on the first song.
+// chunk as soon as the first frame is on screen: a 1.5 s timer used to miss a quick click, and the
+// listener then waited for the download instead of for the song.
 if (typeof window !== 'undefined') {
-  // A plain timer beats requestIdleCallback here: an idle callback in a hidden or minimised window
-  // can be postponed for a long time, and the first song is exactly when the chunk is needed.
-  globalThis.setTimeout(() => { void import('hls.js').catch(() => undefined) }, 1500)
+  const warm = () => { void import('hls.js').catch(() => undefined) }
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => globalThis.setTimeout(warm, 200))
+  else globalThis.setTimeout(warm, 400)
 }
